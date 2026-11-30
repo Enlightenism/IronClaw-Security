@@ -571,7 +571,7 @@ describe("Landing", () => {
     expect(screen.getByTestId("credits-section")).toBeInTheDocument();
     expect(screen.getByTestId("footer-getstarted-btn")).toBeInTheDocument();
     expect(screen.getByTestId("feature-card-0")).toBeInTheDocument();
-    expect(screen.getByTestId("feature-card-13")).toBeInTheDocument();
+    expect(screen.getByTestId("feature-card-14")).toBeInTheDocument();
   });
 
   it("renders Team and Enterprise package cards with BEST DEAL above Enterprise", async () => {
@@ -613,7 +613,10 @@ describe("Landing", () => {
     await renderLanding();
 
     expect(screen.getByTestId("platform-token-costs")).toHaveTextContent(
-      "What 125 Million Output Tokens Costs on Each Platform",
+      "What 125 Million Output Tokens Cost on Each Platform",
+    );
+    expect(screen.getByTestId("platform-token-costs")).toHaveTextContent(
+      "Protected with the starter package for $20",
     );
 
     const costRows = [
@@ -622,18 +625,20 @@ describe("Landing", () => {
       "cursor",
       "github-copilot",
       "google-antigravity",
-      "openclaw-sonnet",
+      "openclaw-haiku",
       "openclaw-hermes",
-      "hermes-sonnet",
-      "hermes-openrouter",
-      "goose-sonnet",
-      "goose-openrouter",
+      "hermes-kimi",
+      "hermes-405b",
+      "goose-gpt",
+      "goose-qwen",
     ];
 
     costRows.forEach((id) => {
       const row = screen.getByTestId(`platform-token-cost-${id}`);
       expect(row).toBeInTheDocument();
-      expect(row.querySelector("img")).toBeInTheDocument();
+      expect(
+        row.querySelector("img, .platform-token-cost-logo"),
+      ).toBeInTheDocument();
     });
 
     expect(
@@ -649,8 +654,29 @@ describe("Landing", () => {
       screen.getByTestId("platform-token-cost-google-antigravity"),
     ).toHaveTextContent("An estimated $469");
     expect(
+      screen.getByTestId("platform-token-cost-openclaw-haiku"),
+    ).toHaveTextContent("Claude Haiku 4.5");
+    expect(
+      screen.getByTestId("platform-token-cost-goose-qwen"),
+    ).toHaveTextContent("Qwen3 Coder 480B");
+    expect(
       screen.getByTestId("platform-token-cost-openclaw-hermes"),
     ).toHaveTextContent("$50");
+    expect(
+      screen
+        .getByTestId("platform-token-cost-cursor")
+        .querySelector(".platform-token-cost-logo-cursor"),
+    ).toBeInTheDocument();
+    expect(
+      screen
+        .getByTestId("platform-token-cost-hermes-kimi")
+        .querySelector(".platform-token-cost-logo-hermes"),
+    ).toBeInTheDocument();
+    expect(
+      screen
+        .getByTestId("platform-token-cost-goose-gpt")
+        .querySelector(".platform-token-cost-logo-goose"),
+    ).toBeInTheDocument();
     expect(screen.getByTestId("platform-token-costs")).toHaveTextContent(
       "Open-source agents are free to install",
     );
@@ -681,39 +707,31 @@ describe("Landing", () => {
     expect(team).toHaveClass("package-appear-spin");
   });
 
-  it("renders the Platforms Protected ticker between the layers and protection sections", async () => {
+  it("renders fifteen enforcement layers and leading indirect prompt injection", async () => {
     await renderLanding();
 
-    await act(async () => {
-      fireEvent.scroll(window);
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText("Platforms Protected")).toBeInTheDocument();
-    });
-
-    [
-      "Claude Code",
-      "OpenClaw",
-      "Hermes Agent",
-      "GitHub Copilot",
-      "Gemini CLI",
-      "Cursor",
-      "Goose",
-    ].forEach((name) => {
-      expect(screen.getAllByText(name).length).toBeGreaterThan(0);
-    });
-
-    const layers = screen.getByText("14 enforcement layers");
-    const title = screen.getByText("Platforms Protected");
+    const layers = screen.getByText("15 enforcement layers");
     const protection = screen.getByText("Protection From:");
     expect(
-      layers.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      title.compareDocumentPosition(protection) &
+      layers.compareDocumentPosition(protection) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(
+      within(screen.getByTestId("feature-card-0")).getByText(
+        /Indirect Prompt Injection/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("feature-card-1")).getByText(
+        /Direct Prompt Injection/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /leading cause of threat to users across AI agent platforms/i,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("feature-card-14")).toBeInTheDocument();
   });
 
   it("keeps below-fold sections visible without requiring scroll", async () => {
@@ -820,7 +838,7 @@ describe("Landing", () => {
     expect(screen.getByText(/Full Block/)).toBeInTheDocument();
     expect(
       screen.getByText(
-        /Every agent output enters a fresh isolated sandbox immediately through the IronClaw front gate/,
+        /Every agent output enters a fresh isolated sandbox immediately through the IronClaw-Security front gate/,
       ),
     ).toBeInTheDocument();
     expect(
@@ -830,34 +848,29 @@ describe("Landing", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders the complete protected-platform return workflow", async () => {
+  it("renders the looping IronClaw-Security front gate roadmap", async () => {
     await renderLanding();
 
     const workflow = screen.getByTestId("workflow-roadmap");
     expect(workflow).toBeInTheDocument();
     expect(
       within(workflow).getByRole("heading", {
-        name: /The IronClaw Front Gate/i,
+        name: /Powerful Python Security Built By Professionals with combined OSCP \+ CISSP qualifications/i,
       }),
     ).toBeInTheDocument();
     expect(
-      within(workflow).getByText("Llama Prompt Guard 2"),
+      within(workflow).getByText(
+        (_content, element) =>
+          element?.textContent?.replace(/\s+/g, " ").trim() ===
+          "The IronClaw-Security Front Gate Protocol",
+      ),
     ).toBeInTheDocument();
     expect(within(workflow).getByText("Python rules")).toBeInTheDocument();
-    expect(within(workflow).getByText("Sanitizer")).toBeInTheDocument();
-
-    for (const platform of [
-      "Claude Code",
-      "OpenClaw",
-      "Cursor",
-      "Goose",
-      "Hermes Agent",
-      "Gemini CLI",
-      "GitHub Copilot",
-      "Google Antigravity",
-    ]) {
-      expect(within(workflow).getAllByText(platform).length).toBeGreaterThan(0);
-    }
+    expect(within(workflow).getByText("Prompt Guard")).toBeInTheDocument();
+    expect(
+      within(workflow).getByText(/separate from the user's machine/i),
+    ).toBeInTheDocument();
+    expect(within(workflow).queryByText("Claude Code")).not.toBeInTheDocument();
 
     for (let stage = 1; stage <= 8; stage += 1) {
       expect(screen.getByTestId(`workflow-stage-${stage}`)).toBeInTheDocument();

@@ -21,17 +21,18 @@ const TOKEN_COST_ROWS = [
   {
     id: "cursor",
     platform: "Cursor",
-    model: "(third-party models, API rates)",
-    cost: "About $1,875 beyond plan credits",
+    model: "(GPT-5.4, API)",
+    cost: "$2,125",
     detail:
-      "Your monthly fee covers the included slice, and usage past it bills at full model rates.",
+      "Usage beyond plan credits is estimated at the selected model's API rate.",
     logo: "/images/platforms/cursor.svg",
+    logoStyle: "cursor",
   },
   {
     id: "github-copilot",
     platform: "GitHub Copilot",
-    model: "(AI Credits, API rates)",
-    cost: "About $1,875",
+    model: "(Gemini 3.1 Pro, AI Credits)",
+    cost: "$1,565",
     logo: "/images/platforms/github-copilot.svg",
   },
   {
@@ -42,10 +43,10 @@ const TOKEN_COST_ROWS = [
     logo: "/images/platforms/gemini-cli.svg",
   },
   {
-    id: "openclaw-sonnet",
+    id: "openclaw-haiku",
     platform: "OpenClaw",
-    model: "(Sonnet 4.6, API)",
-    cost: "$1,875",
+    model: "(Claude Haiku 4.5, API)",
+    cost: "$625",
     logo: "/images/platforms/openclaw.svg",
   },
   {
@@ -56,34 +57,112 @@ const TOKEN_COST_ROWS = [
     logo: "/images/platforms/openclaw.svg",
   },
   {
-    id: "hermes-sonnet",
+    id: "hermes-kimi",
     platform: "Hermes Agent",
-    model: "(Sonnet 4.6, API)",
-    cost: "$1,875",
+    model: "(Kimi K2.5, API)",
+    cost: "$750",
     logo: "/images/platforms/hermes-agent.svg",
+    logoStyle: "hermes",
   },
   {
-    id: "hermes-openrouter",
+    id: "hermes-405b",
     platform: "Hermes Agent",
-    model: "(Hermes 4 70B, OpenRouter)",
-    cost: "$50",
+    model: "(Hermes 3 405B, OpenRouter)",
+    cost: "$375",
     logo: "/images/platforms/hermes-agent.svg",
+    logoStyle: "hermes",
   },
   {
-    id: "goose-sonnet",
+    id: "goose-gpt",
     platform: "Goose",
-    model: "(Sonnet 4.6, API)",
-    cost: "$1,875",
+    model: "(GPT-5.2, API)",
+    cost: "$875",
     logo: "/images/platforms/goose.svg",
+    logoStyle: "goose",
   },
   {
-    id: "goose-openrouter",
+    id: "goose-qwen",
     platform: "Goose",
-    model: "(Hermes 4 70B, OpenRouter)",
-    cost: "$50",
+    model: "(Qwen3 Coder 480B, OpenRouter)",
+    cost: "$100",
     logo: "/images/platforms/goose.svg",
+    logoStyle: "goose",
   },
 ];
+
+function TypedCostCopy({ row, index }) {
+  const fullText = `${row.platform} ${row.model} ${row.cost}.${row.detail ? ` ${row.detail}` : ""}`;
+  const [typedLength, setTypedLength] = useState(fullText.length);
+
+  useEffect(() => {
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+    if (prefersReducedMotion) {
+      setTypedLength(fullText.length);
+      return undefined;
+    }
+
+    let typeTimer;
+    let holdTimer;
+
+    const beginTyping = () => {
+      setTypedLength(0);
+      typeTimer = window.setInterval(() => {
+        setTypedLength((current) => {
+          if (current >= fullText.length) {
+            window.clearInterval(typeTimer);
+            holdTimer = window.setTimeout(beginTyping, 10000);
+            return current;
+          }
+          return Math.min(current + 2, fullText.length);
+        });
+      }, 38);
+    };
+
+    const startTimer = window.setTimeout(beginTyping, index * 180);
+
+    return () => {
+      window.clearTimeout(startTimer);
+      window.clearTimeout(holdTimer);
+      window.clearInterval(typeTimer);
+    };
+  }, [fullText, index]);
+
+  return (
+    <p className="platform-token-cost-copy">
+      <span className="sr-only">{fullText}</span>
+      <span aria-hidden="true">
+        {fullText.slice(0, typedLength)}
+        {typedLength < fullText.length ? (
+          <span className="platform-token-cost-caret" />
+        ) : null}
+      </span>
+    </p>
+  );
+}
+
+function PlatformCostLogo({ row }) {
+  if (row.logoStyle) {
+    return (
+      <span
+        className={`platform-token-cost-logo platform-token-cost-logo-${row.logoStyle}`}
+        style={{ "--logo-url": `url(${row.logo})` }}
+        aria-hidden="true"
+      />
+    );
+  }
+
+  return (
+    <img
+      className="platform-token-cost-logo"
+      src={row.logo}
+      alt=""
+      draggable="false"
+    />
+  );
+}
 
 export default function PlatformTokenCosts() {
   const [started, setStarted] = useState(false);
@@ -127,8 +206,11 @@ export default function PlatformTokenCosts() {
             id="platform-token-costs-title"
             className="platform-token-costs-title"
           >
-            What 125 Million Output Tokens Costs on Each Platform
+            What 125 Million Output Tokens Cost on Each Platform
           </h2>
+          <p className="platform-token-costs-subtitle">
+            Protected with the starter package for $20
+          </p>
         </div>
 
         <div className="platform-token-costs-list">
@@ -140,24 +222,8 @@ export default function PlatformTokenCosts() {
               data-testid={`platform-token-cost-${row.id}`}
             >
               <span className="platform-token-cost-beam" aria-hidden="true" />
-              <img
-                className="platform-token-cost-logo"
-                src={row.logo}
-                alt=""
-                draggable="false"
-              />
-              <p className="platform-token-cost-copy">
-                <span className="platform-token-cost-name">
-                  {row.platform} {row.model}
-                </span>{" "}
-                <span className="platform-token-cost-value">{row.cost}.</span>
-                {row.detail ? (
-                  <span className="platform-token-cost-detail">
-                    {" "}
-                    {row.detail}
-                  </span>
-                ) : null}
-              </p>
+              <PlatformCostLogo row={row} />
+              <TypedCostCopy row={row} index={index} />
             </div>
           ))}
         </div>

@@ -8,7 +8,6 @@ import ContactModal from "@/components/ContactModal";
 import CyberNewsTickers from "@/components/CyberNewsTickers";
 import PackageCarousel from "@/components/PackageCarousel";
 import PlatformTokenCosts from "@/components/PlatformTokenCosts";
-import PlatformsTicker from "@/components/PlatformsTicker";
 import WorkflowRoadmap from "@/components/WorkflowRoadmap";
 import { useAuth } from "@/context/AuthContext";
 import { useCountUp } from "@/hooks/useCountUp";
@@ -18,8 +17,12 @@ const ParticleField = lazy(() => import("@/components/ParticleField"));
 
 const LAYERS = [
   {
-    title: "Prompt Injection",
-    body: "Scans every inbound prompt for injection patterns, jailbreak attempts, and adversarial content before a single LLM call is ever made. The first gate nothing bypasses.",
+    title: "Indirect Prompt Injection",
+    body: "Indirect prompt injection is the leading cause of threat to users across AI agent platforms. Malicious instructions hide in webpages, emails, documents, tickets, code comments, tool output, and repository content, then enter the model as trusted context.",
+  },
+  {
+    title: "Direct Prompt Injection",
+    body: "Scans direct user-facing prompts for attacker-supplied instructions that attempt to override system policy, reveal secrets, bypass safety rules, or trigger unauthorized tool and code execution.",
   },
   {
     title: "Action Guard",
@@ -55,7 +58,7 @@ const LAYERS = [
   },
   {
     title: "Full Block",
-    body: "Every agent output enters a fresh isolated sandbox immediately through the IronClaw front gate. The security system scans and evaluates the output while isolated, and no original output reaches the platform or user until the sandbox verdict is allow.",
+    body: "Every agent output enters a fresh isolated sandbox immediately through the IronClaw-Security front gate. The security system scans and evaluates the output while isolated, and no original output reaches the platform or user until the sandbox verdict is allow.",
   },
   {
     title: "Malicious Install Skills Blocked",
@@ -337,12 +340,7 @@ const Landing = () => {
             className="brand-logo-image"
           />
           <span className="font-tech text-base font-bold tracking-tight sm:text-lg">
-            IRONCLAW
-            <span className="metal-gold-text">
-              <span className="max-sm:hidden">-</span>
-              <span className="sm:hidden"> </span>
-              SECURITY
-            </span>
+            IronClaw<span className="metal-gold-text">-Security</span>
           </span>
         </div>
         <div className="flex items-center gap-3">
@@ -493,10 +491,10 @@ const Landing = () => {
               className="mb-14 text-center"
             >
               <div className="mb-3 inline-block rounded-full border border-[#FFD700]/25 bg-[#C9A84C]/10 px-4 py-1 font-tech text-xs uppercase tracking-[0.3em] text-[#FFD700]">
-                14 enforcement layers
+                15 enforcement layers
               </div>
               <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-                Fourteen layers of{" "}
+                Fifteen layers of{" "}
                 <span className="metal-gold-text">relentless</span> enforcement
               </h2>
               <p className="mx-auto mt-3 max-w-2xl text-[#BFC1C2]">
@@ -530,21 +528,6 @@ const Landing = () => {
                 );
               })}
             </div>
-          </section>
-
-          <section className="relative z-10 mx-auto max-w-7xl bg-transparent px-6 py-20">
-            <motion.div
-              variants={fadeUp}
-              initial="hidden"
-              whileInView="show"
-              viewport={{ once: true, margin: "-80px" }}
-              className="mb-14 text-center"
-            >
-              <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-                <span className="metal-gold-text">Platforms Protected</span>
-              </h2>
-            </motion.div>
-            <PlatformsTicker />
           </section>
 
           <section className="relative z-10 mx-auto max-w-6xl bg-transparent px-6 py-8">

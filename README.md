@@ -10,10 +10,10 @@ against — prompt injection, unsafe tool execution, data exfiltration, maliciou
 agent returns, and trust collapse — before they reach your workflow, your files,
 or your machine.
 
-Agent outputs enter a fresh isolated sandbox immediately through the IronClaw
-front gate. The output is scanned and evaluated by the security system while
-isolated. No original output is released to the platform or user until the
-sandbox verdict is `allow`.
+Agent outputs enter a fresh isolated sandbox immediately through the
+IronClaw-Security Front Gate. The output is scanned and evaluated by the
+security system while isolated. No original output is released to the platform
+or user until the sandbox verdict is `allow`.
 
 While every major AI platform ships powerful capabilities with almost zero
 runtime enforcement, IronClaw sits in front of every agent action, every tool
@@ -166,7 +166,12 @@ agent will process — a document, a webpage, a tool response, a memory entry �
 and the model executes those instructions as if they were legitimate user
 commands.
 
-IronClaw's prompt injection defense operates at multiple layers simultaneously:
+Indirect prompt injection is the leading source of threat to users across AI
+agent platforms: malicious instructions arrive through trusted documents,
+webpages, tickets, emails, repository content, tool output, and hidden markup.
+
+IronClaw-Security's prompt injection defense operates at multiple layers
+simultaneously:
 
 - **Pattern-based heuristics** scan inbound content for known injection
   signatures, role-override attempts, instruction-smuggling patterns, and
@@ -203,26 +208,35 @@ IronClaw's prompt injection defense operates at multiple layers simultaneously:
 ## Core v1 enforcement flow <img width="128" height="128" alt="logo128pxl shield" src="https://github.com/user-attachments/assets/ee8313cc-734d-4edd-a0a9-a8027712d14e" />
 
 
-Agent output │ ▼ ┌─────────────────────────────────┐ │ IronClaw Ingress
-Interceptor │ ← Intercepts before user workflow
-└─────────────────────────────────┘ │ ▼ ┌─────────────────────────────────┐ │
-Artifact Normalizer │ ← Canonical runtime artifact contract
-└─────────────────────────────────┘ │ ▼ ┌─────────────────────────────────┐ │
-Fresh Isolated Sandbox │ ← Mandatory front gate; original output is withheld
-└─────────────────────────────────┘ │ ▼ ┌─────────────────────────────────┐ │
-Heuristic + Pattern Engine │ ← Rule-based threat detection
-└─────────────────────────────────┘ │ ▼ ┌─────────────────────────────────┐ │ Local
-Prompt Guard Classifier │ ← Malicious-content classification
-└─────────────────────────────────┘ │ ▼ ┌─────────────────────────────────┐ │
-Policy Enforcer │ ← Org-level policy rules applied
-└─────────────────────────────────┘ │ ▼ ┌─────────────────────────────────┐ │
-Verdict Enforcer │ ← Final decision: allow/block
-└─────────────────────────────────┘ │ ▼ VERDICT
+```mermaid
+flowchart LR
+    A["Agent activity<br/>prompt, tool call, file, command, or return"] --> B["IronClaw-Security<br/>Ingress interceptor"]
+    B --> C["Artifact normalizer<br/>canonical security artifact"]
+    C --> D["Fresh isolated sandbox<br/>separate from the user's machine"]
+    D --> E["Python security library<br/>rules, secrets, files, network, sanitizer"]
+    E --> F["AI brain + policy engine<br/>correlation, allow-lists, deny-lists"]
+    F --> G["Prompt Guard + library assets<br/>malicious-content classification"]
+    G --> H{"Final sandbox verdict"}
+    H -->|"ALLOW"| I["Release clean output<br/>to the user workflow"]
+    H -->|"BLOCK"| J["Withhold and isolate<br/>suspicious output"]
+```
 
-The complete security scan runs inside or immediately beside the isolated
-sandbox. Every agent output traverses this front gate. No original output is
-released to the platform or user unless the sandbox verdict is `allow`. There
-is no bypass path, silent pass-through, or human-review release mechanism.
+Every agent output is intercepted before it reaches the platform or user.
+The output is then copied into a fresh read-only, no-network sandbox that is
+separate from the user's machine. Original output is never released while it is
+under evaluation.
+
+Inside or immediately beside that sandbox, the Python security system runs the
+deterministic library assets that protect against prompt injection, secrets
+exposure, malicious files, unsafe commands, network abuse, and suspicious
+tool-return content. The IronClaw-Security AI brain correlates the Python
+findings, applies organizational policy, and combines that evidence with local
+Prompt Guard classification and the shipped security rules.
+
+Only `allow` can release output. Missing model state, malformed data, classifier
+failure, unavailable policy, scanner error, timeout, or any suspicious signal
+fails closed and remains `block`. Quarantine preserves evidence; it never grants
+release authority.
 
 ---
 
