@@ -11,41 +11,10 @@
 # The environment block below pins runtime-critical values that must
 # never be sourced from an absent .env — these are safe, non-secret
 # defaults that prevent silent failure on a fresh install.
-# Secret keys (SUPABASE_*, *_API_KEY, SANDBOX_BROKER_TOKEN) are loaded
-# exclusively from .env and are intentionally absent here.
+# Secret keys (SUPABASE_*, *_API_KEY) are loaded exclusively from .env
+# and are intentionally absent here.
 
 services:
-  sandbox-broker:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: ironclaw-sandbox-broker
-    restart: unless-stopped
-    init: true
-    command: sh -c "python -m sandbox_broker.build_image && python -m sandbox_broker.main"
-    env_file:
-      - .env
-    environment:
-      SANDBOX_BROKER_BIND_HOST: "127.0.0.1"
-      SANDBOX_BROKER_PORT: "8088"
-      SANDBOX_BROKER_IMAGE: "ironclaw-sandbox-scanner:1"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    ports:
-      - "8000:8000"
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "curl --fail --silent http://127.0.0.1:8088/health || exit 1",
-        ]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
-    security_opt:
-      - no-new-privileges:true
-
   ironclaw:
     build:
       context: .
@@ -53,12 +22,6 @@ services:
     container_name: ironclaw-security
     restart: unless-stopped
     init: true
-
-    network_mode: "service:sandbox-broker"
-
-    depends_on:
-      sandbox-broker:
-        condition: service_healthy
 
     env_file:
       - .env
@@ -99,15 +62,6 @@ services:
       # -----------------------------------------------------------------------
       DEFAULT_SCAN_VERDICT: "block"
       DEFAULT_REVIEW_STATUS: "not_required"
-
-      # -----------------------------------------------------------------------
-      # Sandbox broker
-      # The broker service shares the API container network namespace, so the
-      # broker remains reachable only on loopback inside that namespace.
-      # Docker socket access is limited to the broker service. Production startup
-      # fails closed if the broker, scanner image, model, or policy bundle are unavailable.
-      # -----------------------------------------------------------------------
-      SANDBOX_BROKER_URL: "http://127.0.0.1:8088"
 
       # -----------------------------------------------------------------------
       # Risk thresholds  (allow_max < quarantine_min <= block_min)

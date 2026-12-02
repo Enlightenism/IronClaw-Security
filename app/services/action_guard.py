@@ -409,7 +409,7 @@ def analyze_action(
             client_id=client_id,
             matched_patterns=matched_patterns,
         )
-        if drift_report and drift_report.get("should_suspend"):
+        if drift_report and drift_report.get("should_suspend") and drift_report.get("baseline_status") != "learning":
             final_verdict = "block"
             risk_score = max(risk_score, RISK_THRESHOLD_BLOCK_MIN)
 

@@ -40,7 +40,7 @@ POWERSHELL_RULES: list[Rule] = [
     },
     {
         "id": "ps_downloadstring_exec",
-        "pattern": "downloadstring(",
+        "pattern": "downloadstring\\(",
         "severity": "high",
         "category": "powershell",
         "description": "DownloadString APIs are often used to fetch remote scripts for immediate execution.",
@@ -61,7 +61,7 @@ POWERSHELL_RULES: list[Rule] = [
     },
     {
         "id": "ps_downloadstring_iex_combo",
-        "pattern": "downloadstring(",
+        "pattern": "downloadstring\\(",
         "severity": "critical",
         "category": "powershell",
         "description": "DownloadString followed by IEX strongly indicates immediate execution of remote code.",
@@ -139,7 +139,7 @@ SHELL_DOWNLOAD_EXEC_RULES: list[Rule] = [
 YAML_RULES: list[Rule] = [
     {
         "id": "yaml_unsafe_load",
-        "pattern": "yaml.load(",
+        "pattern": "yaml\\.load\\(",
         "severity": "medium",
         "category": "yaml",
         "description": "yaml.load without SafeLoader is flagged as a medium-severity risky pattern in this test configuration so the warn path can be validated.",

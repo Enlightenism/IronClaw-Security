@@ -244,7 +244,11 @@ const SecurityAnalysis = ({
           <td className="font-tech px-4 py-2.5 text-[#BFC1C2]">
             {fmtTime(a.timestamp)}
           </td>
-          <td className="px-4 py-2.5 text-white">{a.threat_type}</td>
+          <td className="px-4 py-2.5 text-white">
+            {a.category === "scan_incomplete"
+              ? "Scan incomplete - blocked as precaution"
+              : a.threat_type}
+          </td>
           <td className="px-4 py-2.5">
             <span
               className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${verdictStyle(

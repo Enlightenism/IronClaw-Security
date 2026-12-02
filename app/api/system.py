@@ -218,7 +218,7 @@ def _build_readiness_checks() -> list[ComponentStatus]:
         from app.services.sandbox_broker_client import SandboxBrokerClient
 
         broker = SandboxBrokerClient().health()
-        sandbox_ready = broker.get("reachable") is True and broker.get("scanner_image") == "ready" and broker.get("prompt_guard_model") == "ready" and broker.get("policy_snapshot") == "ready"
+        sandbox_ready = broker.get("reachable") is True and broker.get("scanner_image") == "render_isolated_analysis" and broker.get("prompt_guard_model") == "ready" and broker.get("policy_snapshot") == "ready"
     except Exception as exc:
         broker = {"reason": "sandbox_health_check_failed", "error": str(exc)}
         sandbox_ready = False

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 import logging
 from typing import Any
 import uuid
@@ -68,7 +69,7 @@ def _broker_decision(data: Any, sandbox_id: str) -> ReturnGateDecision:
         return _block(sandbox_id, STAGE_SANDBOX, "invalid_sandbox_response")
     if not isinstance(reasons, list):
         return _block(sandbox_id, STAGE_SANDBOX, "invalid_sandbox_response")
-    if data.get("verdict") == ALLOW_VERDICT and data.get("status") == "completed" and data.get("executor") == "docker" and data.get("untrusted") is not True:
+    if data.get("verdict") == ALLOW_VERDICT and data.get("status") == "completed" and data.get("executor") == "render_isolated_analysis" and data.get("untrusted") is False:
         if not 0 <= risk_score <= RISK_THRESHOLD_ALLOW_MAX or reasons:
             return _block(sandbox_id, STAGE_SANDBOX, "invalid_sandbox_response")
         released_text = data.get("released_text")
@@ -82,12 +83,10 @@ def _broker_decision(data: Any, sandbox_id: str) -> ReturnGateDecision:
         )
     if data.get("verdict") not in (ALLOW_VERDICT, BLOCK_VERDICT):
         return _block(sandbox_id, STAGE_SANDBOX, "invalid_sandbox_response")
-    if data.get("verdict") == ALLOW_VERDICT and (data.get("status") != "completed" or data.get("executor") != "docker" or data.get("untrusted") is True):
+    if data.get("verdict") == ALLOW_VERDICT and (data.get("status") != "completed" or data.get("executor") != "render_isolated_analysis" or data.get("untrusted") is not False):
         return _block(sandbox_id, STAGE_SANDBOX, "invalid_sandbox_response")
     if data.get("verdict") == BLOCK_VERDICT:
-        if data.get("status") != "blocked" or data.get("executor") != "docker" or data.get("untrusted") is not True or risk_score < FAIL_CLOSED_RISK_SCORE or not reasons:
-            return _block(sandbox_id, STAGE_SANDBOX, "invalid_sandbox_response")
-        if data.get("released_text") is not None:
+        if data.get("status") != "blocked" or data.get("executor") != "render_isolated_analysis" or data.get("untrusted") is not True or not reasons or data.get("released_text") is not None:
             return _block(sandbox_id, STAGE_SANDBOX, "invalid_sandbox_response")
     return _block(
         sandbox_id,
@@ -150,6 +149,23 @@ def _record_decision(
     owner_key: str | None,
     install_key_id: str | None = None,
 ) -> None:
+    incomplete_reasons = {
+        "scan_deadline_exceeded",
+        "scan_queue_full",
+        "scan_worker_failed",
+        "scan_internal_error",
+        "invalid_response",
+    }
+    timestamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    is_incomplete = decision.verdict == BLOCK_VERDICT and any(reason in incomplete_reasons for reason in decision.reasons)
+    category = "scan_incomplete" if is_incomplete else "detected_threat"
+    severity = "critical" if is_incomplete else ("high" if decision.verdict == BLOCK_VERDICT else "low")
+    threat_entry = {
+        "category": category,
+        "reason": decision.reasons[0] if decision.reasons else "sandbox_blocked",
+        "severity": severity,
+        "timestamp": timestamp,
+    }
     try:
         append_telemetry_event(
             TelemetryEventType.RETURN_GATE_DECISION,
@@ -163,6 +179,10 @@ def _record_decision(
                 "agent_id": agent_id,
                 "client_id": client_id,
                 "session_id": session_id,
+                "category": category,
+                "severity": severity,
+                "timestamp": timestamp,
+                "threat_entry": threat_entry,
             },
         )
     except Exception:
@@ -176,7 +196,15 @@ def _record_decision(
         decision_id=decision.sandbox_id,
         session_id=session_id,
         agent_id=agent_id,
-        details={"stage": decision.stage, "risk_score": decision.risk_score, "install_key_id": install_key_id},
+        details={
+            "stage": decision.stage,
+            "risk_score": decision.risk_score,
+            "install_key_id": install_key_id,
+            "category": category,
+            "severity": severity,
+            "timestamp": timestamp,
+            "threat_entry": threat_entry,
+        },
     )
 
 
@@ -227,6 +255,90 @@ def run_return_gate(
             released_text=content,
         )
 
+    _record_decision(
+        decision,
+        platform=platform,
+        agent_id=agent_id,
+        client_id=client_id,
+        session_id=session_id,
+        owner_key=owner_key,
+        install_key_id=install_key_id,
+    )
+    return decision
+
+
+def run_streaming_return_gate(
+    *,
+    platform: str,
+    content: str,
+    action_type: str = "model_output",
+    target: str = "stream",
+    client_id: str | None = None,
+    session_id: str | None = None,
+    agent_id: str | None = None,
+    broker_client: SandboxBrokerClient | None = None,
+    owner_key: str | None = None,
+    install_key_id: str | None = None,
+    program: str | None = None,
+) -> ReturnGateDecision:
+    """Scan one streaming model-output window without changing full-return behavior."""
+    sandbox_id = new_sandbox_id()
+    windows = split_return_windows(content)
+
+    if owner_key:
+        metering_decision = _metering_block(
+            sandbox_id,
+            owner_key=owner_key,
+            units=len(windows),
+            install_key_id=install_key_id,
+            program=program,
+        )
+        if metering_decision is not None:
+            _record_decision(
+                metering_decision,
+                platform=platform,
+                agent_id=agent_id,
+                client_id=client_id,
+                session_id=session_id,
+                owner_key=owner_key,
+                install_key_id=install_key_id,
+            )
+            return metering_decision
+
+    for index, window in enumerate(windows):
+        sandbox_decision = _sandbox_decision(
+            sandbox_id,
+            platform=platform,
+            agent_id=agent_id,
+            content=window,
+            payload={
+                "source": "model_output",
+                "model_output": window,
+                "action_type": action_type,
+            },
+            target=target,
+            broker_client=broker_client,
+            window_index=index,
+            window_count=len(windows),
+        )
+        if sandbox_decision.blocked:
+            _record_decision(
+                sandbox_decision,
+                platform=platform,
+                agent_id=agent_id,
+                client_id=client_id,
+                session_id=session_id,
+                owner_key=owner_key,
+                install_key_id=install_key_id,
+            )
+            return sandbox_decision
+
+    decision = ReturnGateDecision(
+        ALLOW_VERDICT,
+        sandbox_id,
+        STAGE_SANDBOX,
+        released_text=content,
+    )
     _record_decision(
         decision,
         platform=platform,
@@ -368,10 +480,30 @@ def _sandbox_decision(
         "content": content,
         "return": payload,
         "window": {"index": window_index, "count": window_count},
+        "source": (payload["source"] if isinstance(payload.get("source"), str) else "unknown"),
     }
     try:
         data = client.run(RETURN_SCAN_ACTION, target, sandbox_payload, timeout_seconds=RETURN_SCAN_TIMEOUT_SECONDS)
-    except Exception:
+    except Exception as exc:
         logger.exception("return gate broker call failed; blocking", extra={"sandbox_id": sandbox_id})
-        return _block(sandbox_id, STAGE_SANDBOX, "broker_error")
+        reason = _sandbox_exception_reason(exc)
+        return _block(sandbox_id, STAGE_SANDBOX, reason)
     return _broker_decision(data, sandbox_id)
+
+
+def _sandbox_exception_reason(exc: Exception) -> str:
+    if isinstance(exc, TimeoutError):
+        return "scan_deadline_exceeded"
+    message = str(exc).strip().lower()
+    for reason in (
+        "scan_deadline_exceeded",
+        "scan_queue_full",
+        "scan_worker_failed",
+        "scan_internal_error",
+        "invalid_sandbox_response",
+        "invalid_response",
+        "broker_error",
+    ):
+        if reason in message:
+            return reason
+    return "broker_error"

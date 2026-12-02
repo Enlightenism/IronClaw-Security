@@ -4,7 +4,6 @@ import time
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
-import httpx
 import pytest
 
 from app.api.scan import (
@@ -19,6 +18,7 @@ from app.api.scan import (
 from app.core.auth import AuthContext, require_auth_context
 from app.main import app
 from app.orchestrator.claude_sandbox_executor import DockerSandboxRunner
+from app.services import sandbox_broker_client as sandbox_broker_client_module
 from app.services import sandbox_service, scanner
 from app.services.prompt_guard import PromptGuardResult
 from ironclaw_sdk.models import ScanRequest, ScanResponse
@@ -805,7 +805,7 @@ def test_run_sandbox_scan_allows_only_on_allow_verdict():
     runner.run.return_value = {
         "verdict": "allow",
         "status": "completed",
-        "executor": "docker",
+        "executor": "render_isolated_analysis",
         "reasons": [],
         "risk_score": 0,
         "untrusted": False,
@@ -824,15 +824,37 @@ def test_run_sandbox_scan_blocks_when_default_runner_cannot_be_built(monkeypatch
     assert sandbox_service.run_sandbox_scan("skill", "/tmp/sample") == "block"
 
 
-def test_docker_sandbox_runner_blocks_when_broker_unreachable(monkeypatch):
-    def _unreachable(*args, **kwargs):
-        raise httpx.ConnectError("broker refused connection")
+def test_render_sandbox_runner_accepts_deprecated_constructor_arguments(monkeypatch):
+    monkeypatch.setattr(
+        sandbox_broker_client_module,
+        "_execute_scanner_worker",
+        lambda payload, source, _worker_id, _deadline: {
+            "verdict": "allow",
+            "status": "completed",
+            "executor": "render_isolated_analysis",
+            "reason": "clean",
+            "reasons": [],
+            "risk_score": 0,
+            "untrusted": False,
+            "released_text": "safe",
+            "scan_version": "render-native-1",
+            "analysis_stages": ["input_validation", "safe_release"],
+            "source": source,
+        },
+    )
+    result = DockerSandboxRunner(
+        broker_url="http://broker.test",
+        broker_token="test-token",
+    ).run(
+        "scan",
+        "/tmp/sample",
+        {"content": "safe", "source": "user"},
+        timeout_seconds=1,
+    )
 
-    monkeypatch.setattr(httpx, "post", _unreachable)
-    result = DockerSandboxRunner(broker_url="http://broker.test", broker_token="test-token").run("scan", "/tmp/sample", {}, timeout_seconds=1)
-
-    assert result["verdict"] == "block"
-    assert result["untrusted"] is True
+    assert result["verdict"] == "allow"
+    assert result["executor"] == "render_isolated_analysis"
+    assert result["untrusted"] is False
 
 
 # ---------------------------------------------------------------------------

@@ -439,7 +439,11 @@ def test_exactly_30_requests_all_succeed():
     key = "load:30-succeed"
     _clear_bucket(key)
     responses = []
-    with patch("app.api.scan._client_rate_limit_key", return_value=key):
+    fixed_time = time.time()
+    with (
+        patch("app.api.scan._client_rate_limit_key", return_value=key),
+        patch("app.api.scan.time.time", return_value=fixed_time),
+    ):
         for _ in range(_RATE_LIMIT_MAX_REQUESTS):
             resp = client.post("/api/scan/", json=SAFE_PAYLOAD)
             responses.append(resp.status_code)
@@ -488,12 +492,14 @@ def test_two_clients_have_independent_quotas():
         with patch("app.api.scan._client_rate_limit_key", return_value=k):
             return client.post("/api/scan/", json=SAFE_PAYLOAD)
 
-    for _ in range(_RATE_LIMIT_MAX_REQUESTS):
-        post_with_key(key_a)
-    blocked = post_with_key(key_a)
+    fixed_time = time.time()
+    with patch("app.api.scan.time.time", return_value=fixed_time):
+        for _ in range(_RATE_LIMIT_MAX_REQUESTS):
+            post_with_key(key_a)
+        blocked = post_with_key(key_a)
+        ok = post_with_key(key_b)
     assert blocked.status_code == 429
 
-    ok = post_with_key(key_b)
     assert ok.status_code == 200
 
 

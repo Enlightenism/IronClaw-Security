@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 import json
@@ -13,6 +14,7 @@ from starlette.background import BackgroundTask
 from app.config import APP_BASE_URL
 from app.core.auth import require_api_key
 from app.core.claude_upstream import is_allowed_claude_upstream_url
+from app.runtime.return_gate import run_streaming_return_gate
 
 router = APIRouter(
     prefix="/claude/guard-router",
@@ -54,6 +56,23 @@ def _build_guard_warning(reason: str, verdict: str) -> bytes:
     return (f"\n\n[IRONCLAW-GUARD] Stream truncated due to high-risk content. Reason: {reason or 'policy guard verdict: ' + verdict}.\n").encode()
 
 
+async def _scan_stream_chunk_with_sandbox(
+    *,
+    partial_text: str,
+    request_body: dict[str, Any],
+) -> Any:
+    return await asyncio.to_thread(
+        run_streaming_return_gate,
+        platform="claude_code",
+        content=partial_text,
+        action_type="model_output",
+        target="stream",
+        client_id=(str(request_body["client_id"]) if isinstance(request_body.get("client_id"), str) else None),
+        session_id=(str(request_body["session_id"]) if isinstance(request_body.get("session_id"), str) else None),
+        agent_id=(str(request_body["agent_id"]) if isinstance(request_body.get("agent_id"), str) else None),
+    )
+
+
 async def _guarded_upstream_stream(
     upstream: httpx.Response,
     *,
@@ -81,11 +100,22 @@ async def _guarded_upstream_stream(
         buffer += chunk
 
         if len(buffer) - scanned_upto >= scan_interval_chars and not blocked:
+            safe_text = buffer[scanned_upto:]
+            sandbox_decision = await _scan_stream_chunk_with_sandbox(
+                partial_text=safe_text,
+                request_body=request_body,
+            )
+            if sandbox_decision.blocked:
+                blocked = True
+                sandbox_reason = str(sandbox_decision.reasons[0]) if sandbox_decision.reasons else "sandbox_blocked"
+                yield _build_guard_warning(sandbox_reason, "block")
+                break
+
             verdict_data = await _scan_with_policy_guard(
                 client=client,
                 guard_base_url=guard_base_url,
                 api_key=api_key,
-                partial_text=buffer,
+                partial_text=safe_text,
                 context=context,
             )
             verdict = "allow" if str(verdict_data.get("bundle_verdict", "")).strip().lower() == "allow" else "block"
@@ -96,16 +126,25 @@ async def _guarded_upstream_stream(
                 yield _build_guard_warning(reason, verdict)
                 break
 
-            safe_text = buffer[scanned_upto:]
             scanned_upto = len(buffer)
             yield safe_text.encode("utf-8")
 
     if not blocked and len(buffer) > scanned_upto:
+        safe_text = buffer[scanned_upto:]
+        sandbox_decision = await _scan_stream_chunk_with_sandbox(
+            partial_text=safe_text,
+            request_body=request_body,
+        )
+        if sandbox_decision.blocked:
+            sandbox_reason = str(sandbox_decision.reasons[0]) if sandbox_decision.reasons else "sandbox_blocked"
+            yield _build_guard_warning(sandbox_reason, "block")
+            return
+
         verdict_data = await _scan_with_policy_guard(
             client=client,
             guard_base_url=guard_base_url,
             api_key=api_key,
-            partial_text=buffer,
+            partial_text=safe_text,
             context=context,
         )
         verdict = "allow" if str(verdict_data.get("bundle_verdict", "")).strip().lower() == "allow" else "block"

@@ -52,7 +52,7 @@ def test_broker_allow_is_honoured(monkeypatch: pytest.MonkeyPatch) -> None:
         {
             "verdict": "allow",
             "status": "completed",
-            "executor": "docker",
+            "executor": "render_isolated_analysis",
             "reason": "clean",
             "reasons": [],
             "risk_score": 0,
@@ -72,7 +72,7 @@ def test_broker_block_is_reported_with_sandbox_reason(monkeypatch: pytest.Monkey
         {
             "verdict": "block",
             "status": "blocked",
-            "executor": "docker",
+            "executor": "render_isolated_analysis",
             "reason": "subprocess",
             "reasons": [{"code": "subprocess"}],
             "risk_score": 100,
@@ -92,7 +92,7 @@ def test_untrusted_broker_allow_is_blocked(monkeypatch: pytest.MonkeyPatch) -> N
         {
             "verdict": "allow",
             "status": "completed",
-            "executor": "docker",
+            "executor": "render_isolated_analysis",
             "reason": "clean",
             "reasons": [],
             "risk_score": 0,
@@ -120,7 +120,7 @@ def test_clean_artifact_is_allowed_end_to_end(monkeypatch: pytest.MonkeyPatch) -
         {
             "verdict": "allow",
             "status": "completed",
-            "executor": "docker",
+            "executor": "render_isolated_analysis",
             "reason": "clean",
             "reasons": [],
             "risk_score": 0,

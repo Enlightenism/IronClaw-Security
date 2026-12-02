@@ -21,6 +21,7 @@ import httpx
 
 from app.runtime.return_scanner import ALLOW_VERDICT
 from app.services.sandbox_broker_client import SandboxBrokerClient
+from sandbox_broker import scanner
 
 logger = logging.getLogger(__name__)
 
@@ -384,15 +385,20 @@ def _broker_verdict(text: str, platform: str, digests: list[str]) -> ScanOutcome
     data = SandboxBrokerClient().run(SCAN_ACTION, f"install:{platform}", payload, timeout_seconds=BROKER_SCAN_TIMEOUT_SECONDS)
     risk_score = data.get("risk_score")
     reasons = data.get("reasons")
+    try:
+        block_threshold = scanner._validate_policy(scanner._load_policy())["block_threshold"]
+    except Exception:
+        block_threshold = None
     valid_allow = (
         data.get("verdict") == ALLOW_VERDICT
         and data.get("status") == "completed"
-        and data.get("executor") == "docker"
+        and data.get("executor") == "render_isolated_analysis"
         and data.get("untrusted") is False
         and isinstance(data.get("released_text"), str)
         and isinstance(risk_score, int)
         and not isinstance(risk_score, bool)
-        and 0 <= risk_score <= 29
+        and block_threshold is not None
+        and 0 <= risk_score < block_threshold
         and isinstance(reasons, list)
         and not reasons
     )

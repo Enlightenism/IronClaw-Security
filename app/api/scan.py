@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
+import os
 import time
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
@@ -193,6 +194,16 @@ def _build_scan_completed_event(saved: dict, client_id: str | None) -> Telemetry
 
 
 async def _flush_scan_event_async(event: TelemetryEventInput) -> None:
+    if any(
+        os.environ.get(name)
+        for name in (
+            "PYTEST_CURRENT_TEST",
+            "IRONCLAW_TEST_MODE",
+            "TESTING",
+            "PYTEST_VERSION",
+        )
+    ):
+        return
     try:
         await post_telemetry_batch_async([event])
     except Exception:  # noqa: BLE001

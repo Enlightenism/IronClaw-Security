@@ -34,6 +34,11 @@ SYSTEM_ERROR_REASON_CODES = frozenset(
         "action_not_allowed",
         "network_not_allowed",
         "read_only_required",
+        "scan_deadline_exceeded",
+        "scan_queue_full",
+        "scan_worker_failed",
+        "scan_internal_error",
+        "broker_url_invalid",
     }
 )
 
@@ -411,7 +416,11 @@ def reset_security_audit_store() -> None:
     _SECURITY_AUDIT_STORE.seed_defaults()
 
 
-def _gate_severity(verdict: str) -> str:
+def _gate_severity(verdict: str, details: Mapping[str, Any] | None = None) -> str:
+    if verdict != "allow" and details:
+        explicit = details.get("severity")
+        if explicit in {"high", "critical"}:
+            return str(explicit)
     if verdict == "allow":
         return "low"
     if verdict == "error":
@@ -443,7 +452,7 @@ def record_gate_audit_event(
     try:
         return _SECURITY_AUDIT_STORE.create_event(
             event_type=f"{gate}_gate_decision",
-            severity=_gate_severity(resolved_verdict),
+            severity=_gate_severity(resolved_verdict, details),
             summary=f"{gate} gate {resolved_verdict} for {platform}",
             session_id=session_id,
             integration_id=platform,

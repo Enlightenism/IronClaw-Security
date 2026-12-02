@@ -242,6 +242,20 @@ def _has_exfiltration_pattern(normalized: str) -> list[str]:
     return exfil_matches
 
 
+def _rule_pattern_matches(pattern: str, text: str, normalized: str) -> bool:
+    pattern = pattern.strip()
+    if not pattern:
+        return False
+    looks_regex = "\\" in pattern or pattern.startswith("^") or pattern.startswith("(?") or any(marker in pattern for marker in ("[", "]", ".*", ".+", "(?:", "(?i)", "(?s)", "(?m)", "+", "{", "}", "$"))
+    if looks_regex:
+        try:
+            if re.search(pattern, text, re.IGNORECASE | re.DOTALL):
+                return True
+        except re.error:
+            pass
+    return pattern.casefold() in normalized
+
+
 def scan_text(text: str) -> list[str]:
     normalized = _normalize_text(text)
     matches: list[str] = []
@@ -251,10 +265,8 @@ def scan_text(text: str) -> list[str]:
 
     for group in ALL_RULE_GROUPS:
         for rule in group:
-            pattern = rule["pattern"].lower()
-            if not pattern:
-                continue
-            if pattern in normalized and rule["id"] not in matches:
+            pattern = str(rule["pattern"])
+            if _rule_pattern_matches(pattern, text, normalized) and rule["id"] not in matches:
                 matches.append(rule["id"])
 
     # Scan DB-only rules (scan_patterns + policy_rules not in ALL_RULE_GROUPS)
@@ -266,10 +278,8 @@ def scan_text(text: str) -> list[str]:
     for rule_id, meta in RULE_INDEX.items():
         if rule_id in static_ids:
             continue
-        pattern = (meta.get("pattern") or "").lower()
-        if not pattern:
-            continue
-        if pattern in normalized and rule_id not in matches:
+        pattern = str(meta.get("pattern") or "")
+        if _rule_pattern_matches(pattern, text, normalized) and rule_id not in matches:
             matches.append(rule_id)
 
     if "downloadstring(" in normalized and "iex " in normalized:

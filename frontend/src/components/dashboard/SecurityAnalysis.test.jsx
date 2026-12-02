@@ -62,6 +62,7 @@ const ATTACKS = [
     id: "attack-3",
     timestamp: "2026-07-12T12:45:00.000Z",
     threat_type: "Malware File",
+    category: "detected_threat",
     risk_score: 91,
     verdict: "BLOCK",
   },
@@ -308,5 +309,28 @@ describe("SecurityAnalysis", () => {
     expect(screen.getByTestId("attack-log")).toBeInTheDocument();
     expect(screen.getByText("120")).toBeInTheDocument();
     expect(screen.getByText("840")).toBeInTheDocument();
+  });
+
+  it("labels incomplete scans as precautionary blocks", () => {
+    render(
+      <SecurityAnalysis
+        unitsToday={12}
+        unitsWeek={45}
+        dailyUsage={DAILY_USAGE}
+        attacks={[
+          {
+            id: "incomplete-1",
+            timestamp: "2026-07-12T12:45:00.000Z",
+            threat_type: "scan_incomplete",
+            category: "scan_incomplete",
+            verdict: "BLOCK",
+          },
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByText("Scan incomplete - blocked as precaution"),
+    ).toBeInTheDocument();
   });
 });

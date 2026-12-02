@@ -409,8 +409,12 @@ def evaluate_guard_security_request(
                 risk_score = max(risk_score, RISK_THRESHOLD_BLOCK_MIN)
                 signals.append(SIG_PROMPT_GUARD)
                 reasoning.append("The local prompt guard classified the request as malicious.")
-        except Exception:  # noqa: BLE001
-            logger.exception("guard_security_brain: Prompt Guard unavailable; blocking request")
+        except Exception as exc:  # noqa: BLE001
+            logger.exception(
+                "guard_security_brain: Prompt Guard unavailable; blocking request; exception_type=%s exception_message=%s",
+                type(exc).__name__,
+                str(exc),
+            )
             signals.append(SIG_PROMPT_GUARD_UNAVAILABLE)
             reasoning.append("Prompt Guard unavailable (prompt_guard_unavailable); request blocked.")
             guard_error = True

@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app.config import RISK_THRESHOLD_BLOCK_MIN
+from sandbox_broker import scanner
 
 if TYPE_CHECKING:
     from app.orchestrator.claude_sandbox_executor import SandboxRunner
@@ -39,7 +40,7 @@ def run_sandbox_scan(target_type: str, target_value: str, runner: "SandboxRunner
         result = runner.run(
             "scan",
             target_value,
-            {"target_type": target_type},
+            {"target_type": target_type, "content": target_value, "source": "user"},
             timeout_seconds=SANDBOX_SCAN_TIMEOUT_SECONDS,
             read_only_fs=True,
             network_enabled=False,
@@ -51,14 +52,19 @@ def run_sandbox_scan(target_type: str, target_value: str, runner: "SandboxRunner
         reasons = result.get("reasons")
         risk_score = result.get("risk_score")
         released_text = result.get("released_text")
+        try:
+            block_threshold = scanner._validate_policy(scanner._load_policy())["block_threshold"]
+        except Exception:
+            block_threshold = None
         if (
             result.get("verdict") == "allow"
             and result.get("status") == "completed"
-            and result.get("executor") == "docker"
+            and result.get("executor") == "render_isolated_analysis"
             and result.get("untrusted") is False
             and isinstance(risk_score, int)
             and not isinstance(risk_score, bool)
-            and 0 <= risk_score <= 29
+            and block_threshold is not None
+            and 0 <= risk_score < block_threshold
             and isinstance(reasons, list)
             and not reasons
             and isinstance(released_text, str)

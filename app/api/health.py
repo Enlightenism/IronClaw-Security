@@ -125,13 +125,13 @@ def _build_return_gate_component() -> ComponentHealth:
         scanner_image = broker.get("scanner_image", "unknown")
         prompt_guard_model = broker.get("prompt_guard_model", "not_ready")
         policy_snapshot = broker.get("policy_snapshot", "not_ready")
-        if scanner_image == "ready" and prompt_guard_model == "ready" and policy_snapshot == "ready":
+        if scanner_image == "render_isolated_analysis" and prompt_guard_model == "ready" and policy_snapshot == "ready":
             return ComponentHealth(
                 name="return_gate",
                 status=HealthStatus.ok,
                 details={
                     "broker": "reachable",
-                    "scanner_image": "ready",
+                    "scanner_image": "render_isolated_analysis",
                     "prompt_guard_model": "ready",
                     "policy_snapshot": "ready",
                 },

@@ -26,7 +26,7 @@ def test_return_gate_component_ok_when_broker_reachable(monkeypatch: pytest.Monk
     payload = {
         "reachable": True,
         "reason": None,
-        "scanner_image": "ready",
+        "scanner_image": "render_isolated_analysis",
         "prompt_guard_model": "ready",
         "policy_snapshot": "ready",
     }
@@ -75,7 +75,7 @@ def test_return_gate_component_degraded_when_model_or_policy_is_not_ready(
     payload = {
         "reachable": True,
         "reason": None,
-        "scanner_image": "ready",
+        "scanner_image": "render_isolated_analysis",
         "prompt_guard_model": "not_ready",
         "policy_snapshot": "ready",
     }

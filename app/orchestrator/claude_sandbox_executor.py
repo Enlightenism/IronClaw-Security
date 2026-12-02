@@ -28,14 +28,15 @@ class SandboxRunner(Protocol):
 
 
 class DockerSandboxRunner:
-    """Runs actions in a fresh, locked-down container via the host sandbox broker.
+    """Compatibility name for the Render-native sandbox runner.
 
-    Delegates to SandboxBrokerClient, which fails closed on any transport,
-    broker, timeout, or malformed-reply error.
+    Delegates to the in-process SandboxBrokerClient, which fails closed on
+    deadlines, worker failures, queue overflow, or malformed replies.
     """
 
     def __init__(self, broker_url: str | None = None, broker_token: str | None = None) -> None:
-        self._client = SandboxBrokerClient(broker_url=broker_url, broker_token=broker_token)
+        del broker_url, broker_token
+        self._client = SandboxBrokerClient()
 
     def run(
         self,

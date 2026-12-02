@@ -702,8 +702,8 @@ def _analyze_drift(
     if any(s.category == "action_type_distribution" for s in signals):
         recommendations.append("Inspect action type shift for unauthorized capability expansion.")
 
-    should_alert = overall_sev in ("medium", "high", "critical")
-    should_suspend = overall_sev == "critical"
+    should_alert = baseline.status != "learning" and overall_sev in ("medium", "high", "critical")
+    should_suspend = baseline.status != "learning" and overall_sev == "critical"
 
     return DriftReport(
         report_id=f"drift-{uuid4()}",

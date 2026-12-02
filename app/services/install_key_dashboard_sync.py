@@ -202,6 +202,7 @@ class InstallKeyDashboardSyncService:
             "severity": severity,
             "timestamp": timestamp_value,
             "threat_type": threat_type,
+            "category": metadata.get("category") or threat_type,
             "platform": platform,
             "key_id": key_id,
             "reason_codes": reason_codes,
