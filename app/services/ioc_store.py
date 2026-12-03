@@ -332,7 +332,7 @@ def _resolve_db_id(runtime: Any, identifier: str) -> str | None:
         return direct_db_id
 
     try:
-        response = runtime.table(TABLE_IOCS).select("id,raw_context").contains("raw_context", {"public_ioc_id": identifier}).limit(1).maybe_single().execute()
+        response = runtime.table(TABLE_IOCS).select("id,raw_context").filter("raw_context->>public_ioc_id", "eq", identifier).limit(1).maybe_single().execute()
         if not response or not response.data:
             return None
         live_rows = _extract_live_rows(response.data)

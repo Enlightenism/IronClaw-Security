@@ -155,6 +155,7 @@ def _make_builder(data: Any = None, count: int = 0) -> MagicMock:
         "in_",
         "or_",
         "is_",
+        "filter",
         "ilike",
         "contains",
         "limit",
