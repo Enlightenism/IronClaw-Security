@@ -6,6 +6,7 @@ import re
 from typing import Any
 import urllib.error
 import urllib.request
+import uuid
 from uuid import uuid4
 
 from app.schemas.threat_detection import (
@@ -553,6 +554,7 @@ def _parse_stix_indicator(
         records.append(
             IOCRecord(
                 ioc_id=ioc_id,
+                db_id=str(uuid.uuid4()),
                 ioc_type=ioc_type,
                 value=value,
                 source=source,
@@ -640,6 +642,7 @@ def _parse_stix_sco(
 
     return IOCRecord(
         ioc_id=ioc_id,
+        db_id=str(uuid.uuid4()),
         ioc_type=ioc_type,
         value=value,
         source=source,

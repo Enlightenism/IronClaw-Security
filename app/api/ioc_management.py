@@ -156,6 +156,7 @@ def _create_request_to_record(req: IOCCreateRequest, feed_ingest_id: str = "") -
     now = _utcnow_iso()
     return IOCRecord(
         ioc_id=f"ioc-{uuid.uuid4().hex}",
+        db_id=str(uuid.uuid4()),
         ioc_type=req.ioc_type,
         value=req.value,
         source=req.source,
@@ -229,6 +230,7 @@ def update_ioc(ioc_id: str, req: IOCUpdateRequest) -> IOCResponse:
 
     updated = IOCRecord(
         ioc_id=existing.ioc_id,
+        db_id=existing.db_id,
         ioc_type=existing.ioc_type,
         value=existing.value,
         source=existing.source,
@@ -264,7 +266,7 @@ def delete_ioc(ioc_id: str) -> IOCDeleteResponse:
     existing = store.get_ioc(ioc_id)
     if existing is None:
         raise HTTPException(status_code=404, detail=f"IOC not found: {ioc_id}")
-    deleted = store.delete_ioc(ioc_id)
+    deleted = store.delete_ioc(existing.db_id or ioc_id)
     return IOCDeleteResponse(ioc_id=ioc_id, deleted=deleted)
 
 
@@ -274,7 +276,7 @@ def deactivate_ioc(ioc_id: str) -> IOCDeactivateResponse:
     existing = store.get_ioc(ioc_id)
     if existing is None:
         raise HTTPException(status_code=404, detail=f"IOC not found: {ioc_id}")
-    ok = store.deactivate_ioc(ioc_id)
+    ok = store.deactivate_ioc(existing.db_id or ioc_id)
     return IOCDeactivateResponse(ioc_id=ioc_id, deactivated=ok)
 
 

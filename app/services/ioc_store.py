@@ -36,6 +36,19 @@ def _utcnow_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _valid_uuid(value: Any) -> str | None:
+    if not value:
+        return None
+    try:
+        return str(uuid.UUID(str(value)))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _ensure_db_id(value: Any) -> str:
+    return _valid_uuid(value) or str(uuid.uuid4())
+
+
 def _detect_ioc_type(value: str) -> str:
     lowered = (value or "").strip().lower()
     if not lowered:
@@ -82,8 +95,10 @@ def _record_to_row(record: IOCRecord) -> dict[str, Any]:
     """
     mitre_raw = _record_attr(record, "mitre_technique_id", "mitretechniqueid")
     mitre_norm = mu.normalize_mitre(mitre_raw)
+    ioc_id = _record_attr(record, "ioc_id", "iocid", default="")
     return {
-        "ioc_id": _record_attr(record, "ioc_id", "iocid", default=""),
+        "ioc_id": ioc_id,
+        "db_id": _ensure_db_id(_record_attr(record, "db_id", "dbid")),
         "ioc_type": _record_attr(record, "ioc_type", "ioctype", default="unknown"),
         "value": _record_attr(record, "value", default=""),
         "source": _record_attr(record, "source", default="internal"),
@@ -136,6 +151,7 @@ def _row_to_record(row: dict[str, Any]) -> IOCRecord:
     extra = _parse_extra(row.get("extra"))
     return IOCRecord(
         ioc_id=row.get("ioc_id", ""),
+        db_id=_ensure_db_id(row.get("db_id")),
         ioc_type=row.get("ioc_type", "unknown"),
         value=row.get("value", ""),
         source=row.get("source", "internal"),
@@ -230,20 +246,32 @@ def _overwrite_record_update(record: IOCRecord) -> dict[str, Any]:
     }
 
 
-_RAW_CONTEXT_FIELDS = ("description", "org_id", "mitre_technique_id", "mitre_tactic", "cve_id", "expiry", "feed_ingest_id", "extra")
+_RAW_CONTEXT_FIELDS = (
+    "public_ioc_id",
+    "description",
+    "org_id",
+    "mitre_technique_id",
+    "mitre_tactic",
+    "cve_id",
+    "expiry",
+    "feed_ingest_id",
+    "extra",
+)
 
 
 def _ioc_row_to_live(row: dict[str, Any]) -> dict[str, Any]:
     """Translate a legacy-shaped IOC row into ioc_records columns. Fields without a live column go into raw_context."""
+    public_ioc_id = row.get("ioc_id", "") or ""
+    db_id = _ensure_db_id(row.get("db_id"))
     return {
-        "id": row.get("ioc_id", ""),
+        "id": db_id,
         "ioc_type": row.get("ioc_type", "unknown"),
         "ioc_value": row.get("value", ""),
         "source_feed": row.get("source", "internal"),
         "severity": row.get("severity", "medium"),
         "confidence": float(row.get("confidence", 0.0) or 0.0),
         "tags": _parse_tags(row.get("tags")),
-        "raw_context": {field: row.get(field) for field in _RAW_CONTEXT_FIELDS},
+        "raw_context": {field: public_ioc_id if field == "public_ioc_id" else row.get(field) for field in _RAW_CONTEXT_FIELDS},
         "first_seen_feed": row.get("first_seen") or _utcnow_iso(),
         "last_seen_feed": row.get("last_seen") or _utcnow_iso(),
         "last_synced_at": _utcnow_iso(),
@@ -253,8 +281,11 @@ def _ioc_row_to_live(row: dict[str, Any]) -> dict[str, Any]:
 
 def _ioc_live_to_row(row: dict[str, Any]) -> dict[str, Any]:
     raw = _parse_extra(row.get("raw_context"))
+    database_id = row.get("id")
+    public_ioc_id = raw.get("public_ioc_id")
     return {
-        "ioc_id": row.get("id", ""),
+        "ioc_id": public_ioc_id or database_id or "",
+        "db_id": _ensure_db_id(database_id),
         "ioc_type": row.get("ioc_type", "unknown"),
         "value": row.get("ioc_value", ""),
         "source": row.get("source_feed", "internal"),
@@ -273,6 +304,49 @@ def _ioc_live_to_row(row: dict[str, Any]) -> dict[str, Any]:
         "feed_ingest_id": raw.get("feed_ingest_id") or "",
         "extra": _parse_extra(raw.get("extra")),
     }
+
+
+def _extract_single_live_row(data: Any) -> dict[str, Any] | None:
+    if isinstance(data, dict):
+        return data
+    if isinstance(data, list):
+        return data[0] if data and isinstance(data[0], dict) else None
+    return None
+
+
+def _extract_live_rows(data: Any) -> list[dict[str, Any]]:
+    if isinstance(data, list):
+        return [row for row in data if isinstance(row, dict)]
+    if isinstance(data, dict):
+        return [data]
+    return []
+
+
+def _resolve_db_id(runtime: Any, identifier: str) -> str | None:
+    """Resolve a public ioc_id to the UUID stored in ioc_records.id."""
+    if not identifier:
+        return None
+
+    direct_db_id = _valid_uuid(identifier)
+    if direct_db_id:
+        return direct_db_id
+
+    try:
+        response = runtime.table(TABLE_IOCS).select("id,raw_context").contains("raw_context", {"public_ioc_id": identifier}).limit(1).maybe_single().execute()
+        if not response or not response.data:
+            return None
+        live_rows = _extract_live_rows(response.data)
+        for live_row in live_rows:
+            raw_context = _parse_extra(live_row.get("raw_context"))
+            if raw_context.get("public_ioc_id") != identifier:
+                continue
+            db_id = _valid_uuid(live_row.get("id"))
+            if db_id:
+                return db_id
+        return None
+    except Exception as exc:
+        logger.warning("iocstore.resolve_db_id.error ioc_id=%s %s", identifier, exc)
+        return None
 
 
 def _in_org_scope(row: dict[str, Any], org_id: str | None) -> bool:
@@ -430,6 +504,7 @@ class InMemoryIOCStoreBackend:
         if existing:
             merged = dict(existing)
             merged.update(_merge_record_update(existing, record))
+            merged["db_id"] = _ensure_db_id(existing.get("db_id") or row["db_id"])
             # Normalize stored existing mitre id if present
             if merged.get("mitre_technique_id"):
                 merged["mitre_technique_id"] = mu.normalize_mitre(merged["mitre_technique_id"])
@@ -457,6 +532,7 @@ class InMemoryIOCStoreBackend:
             if existing:
                 merged = dict(existing)
                 merged.update(_overwrite_record_update(record) if overwrite else _merge_record_update(existing, record))
+                merged["db_id"] = _ensure_db_id(existing.get("db_id") or row["db_id"])
                 # normalize merged mitre
                 if merged.get("mitre_technique_id"):
                     merged["mitre_technique_id"] = mu.normalize_mitre(merged["mitre_technique_id"])
@@ -469,6 +545,11 @@ class InMemoryIOCStoreBackend:
 
     def get_ioc(self, ioc_id: str) -> IOCRecord | None:
         row = self.fallback_iocs.get(ioc_id)
+        if not row:
+            for _key, candidate in self.fallback_iocs.items():
+                if candidate.get("db_id") == ioc_id or candidate.get("ioc_id") == ioc_id:
+                    row = candidate
+                    break
         return _row_to_record(row) if row else None
 
     def lookup_by_value(self, value: str, *, org_id: str | None = None, active_only: bool = True) -> list[IOCRecord]:
@@ -565,13 +646,24 @@ class InMemoryIOCStoreBackend:
     def deactivate_ioc(self, ioc_id: str) -> bool:
         row = self.fallback_iocs.get(ioc_id)
         if not row:
+            for candidate in self.fallback_iocs.values():
+                if candidate.get("db_id") == ioc_id or candidate.get("ioc_id") == ioc_id:
+                    row = candidate
+                    break
+        if not row:
             return False
         row["active"] = False
         row["last_seen"] = _utcnow_iso()
         return True
 
     def delete_ioc(self, ioc_id: str) -> bool:
-        return self.fallback_iocs.pop(ioc_id, None) is not None
+        key = ioc_id if ioc_id in self.fallback_iocs else None
+        if key is None:
+            for candidate_key, candidate in self.fallback_iocs.items():
+                if candidate.get("db_id") == ioc_id or candidate.get("ioc_id") == ioc_id:
+                    key = candidate_key
+                    break
+        return key is not None and self.fallback_iocs.pop(key, None) is not None
 
     def delete_by_ingest_id(self, feed_ingest_id: str) -> int:
         targets = [ioc_id for ioc_id, row in self.fallback_iocs.items() if row.get("feed_ingest_id") == feed_ingest_id]
@@ -784,8 +876,9 @@ class IOCStore:
                 row["mitre_technique_id"] = mu.normalize_mitre(row["mitre_technique_id"])
 
             table = runtime.table(TABLE_IOCS)
-            existing_resp = table.select("*").eq("id", row["ioc_id"]).maybe_single().execute()
-            existing_live = existing_resp.data if existing_resp else None
+            db_id = _resolve_db_id(runtime, row["ioc_id"]) or row["db_id"]
+            existing_resp = table.select("*").eq("id", db_id).maybe_single().execute()
+            existing_live = _extract_single_live_row(existing_resp.data if existing_resp else None)
 
             if existing_live:
                 # ensure existing mitre value normalized before merging
@@ -793,7 +886,8 @@ class IOCStore:
                 if existing.get("mitre_technique_id"):
                     existing["mitre_technique_id"] = mu.normalize_mitre(existing.get("mitre_technique_id"))
                 payload = _merge_record_update(existing, record)
-                table.update(_ioc_row_to_live({**existing, **payload})).eq("id", row["ioc_id"]).execute()
+                existing["db_id"] = _ensure_db_id(existing.get("db_id"))
+                table.update(_ioc_row_to_live({**existing, **payload})).eq("id", existing["db_id"]).execute()
             else:
                 table.insert(_ioc_row_to_live(row)).execute()
             return True
@@ -824,20 +918,29 @@ class IOCStore:
 
             for batch_start in range(0, len(unique_records), MAX_BULK_UPSERT_BATCH):
                 batch = unique_records[batch_start : batch_start + MAX_BULK_UPSERT_BATCH]
-                ioc_ids = [_record_attr(record, "ioc_id", "iocid", default="") for record in batch]
+                db_ids_by_ioc_id: dict[str, str] = {}
+                db_ids: list[str] = []
+                for record in batch:
+                    ioc_id = _record_attr(record, "ioc_id", "iocid", default="")
+                    db_id = _resolve_db_id(runtime, ioc_id) or _ensure_db_id(_record_attr(record, "db_id", "dbid"))
+                    db_ids_by_ioc_id[ioc_id] = db_id
+                    if db_id not in db_ids:
+                        db_ids.append(db_id)
                 batch_inserted = 0
                 batch_updated = 0
                 try:
                     table = runtime.table(TABLE_IOCS)
-                    existing_resp = table.select("*").in_("id", ioc_ids).execute()
+                    existing_resp = table.select("*").in_("id", db_ids).execute()
                     existing_map: dict[str, dict[str, Any]] = {}
-                    existing_data = existing_resp.data if existing_resp else []
-                    for live_row in existing_data or []:
+                    existing_db_map: dict[str, dict[str, Any]] = {}
+                    existing_data = _extract_live_rows(existing_resp.data if existing_resp else None)
+                    for live_row in existing_data:
                         # normalize existing mitre values for safe merges
                         row = _ioc_live_to_row(live_row)
                         if row.get("mitre_technique_id"):
                             row["mitre_technique_id"] = mu.normalize_mitre(row.get("mitre_technique_id"))
                         existing_map[row["ioc_id"]] = row
+                        existing_db_map[row["db_id"]] = row
 
                     rows_to_insert: list[dict[str, Any]] = []
                     rows_to_update: list[tuple[str, dict[str, Any]]] = []
@@ -847,16 +950,20 @@ class IOCStore:
                         # normalize incoming mitre
                         if row.get("mitre_technique_id"):
                             row["mitre_technique_id"] = mu.normalize_mitre(row["mitre_technique_id"])
-                        if row["ioc_id"] in existing_map:
-                            existing = existing_map[row["ioc_id"]]
+                        db_id = db_ids_by_ioc_id[row["ioc_id"]]
+                        existing = existing_map.get(row["ioc_id"]) or existing_db_map.get(db_id)
+                        if existing:
+                            existing["ioc_id"] = row["ioc_id"]
+                            existing["db_id"] = _ensure_db_id(existing.get("db_id") or db_id)
                             payload = _overwrite_record_update(record) if overwrite else _merge_record_update(existing, record)
                             # normalize payload mitre field if present
                             if payload.get("mitre_technique_id"):
                                 payload["mitre_technique_id"] = mu.normalize_mitre(payload.get("mitre_technique_id"))
-                            rows_to_update.append((row["ioc_id"], _ioc_row_to_live({**existing, **payload})))
+                            rows_to_update.append((existing["db_id"], _ioc_row_to_live({**existing, **payload})))
                             updated += 1
                             batch_updated += 1
                         else:
+                            row["db_id"] = db_id
                             rows_to_insert.append(_ioc_row_to_live(row))
                             inserted += 1
                             batch_inserted += 1
@@ -888,7 +995,10 @@ class IOCStore:
             if runtime_type == "backend":
                 return runtime.get_ioc(ioc_id)
 
-            resp = runtime.table(TABLE_IOCS).select("*").eq("id", ioc_id).maybe_single().execute()
+            db_id = _resolve_db_id(runtime, ioc_id)
+            if db_id is None:
+                return None
+            resp = runtime.table(TABLE_IOCS).select("*").eq("id", db_id).maybe_single().execute()
             if resp and resp.data:
                 return _row_to_record(_ioc_live_to_row(resp.data))
             return None
@@ -1039,7 +1149,10 @@ class IOCStore:
             if runtime_type == "backend":
                 return runtime.deactivate_ioc(ioc_id)
 
-            resp = runtime.table(TABLE_IOCS).update({"is_active": False, "last_seen_feed": _utcnow_iso()}).eq("id", ioc_id).execute()
+            db_id = _resolve_db_id(runtime, ioc_id)
+            if db_id is None:
+                return False
+            resp = runtime.table(TABLE_IOCS).update({"is_active": False, "last_seen_feed": _utcnow_iso()}).eq("id", db_id).execute()
             return bool(resp and resp.data)
         except IOCStoreConfigurationError:
             logger.warning("iocstore.deactivate_ioc Supabase not configured")
@@ -1054,7 +1167,10 @@ class IOCStore:
             if runtime_type == "backend":
                 return runtime.delete_ioc(ioc_id)
 
-            resp = runtime.table(TABLE_IOCS).delete().eq("id", ioc_id).execute()
+            db_id = _resolve_db_id(runtime, ioc_id)
+            if db_id is None:
+                return False
+            resp = runtime.table(TABLE_IOCS).delete().eq("id", db_id).execute()
             return bool(resp and resp.data)
         except IOCStoreConfigurationError:
             logger.warning("iocstore.delete_ioc Supabase not configured")

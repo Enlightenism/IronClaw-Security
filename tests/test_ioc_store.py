@@ -12,6 +12,7 @@ os.environ.setdefault("SUPABASE_ANON_KEY", "")
 from collections.abc import Generator
 from typing import Any
 from unittest.mock import MagicMock, patch
+import uuid
 
 import pytest
 
@@ -28,6 +29,8 @@ from app.services.ioc_store import (
     _ingest_log_row_id,
     _ingest_result_to_live_row,
     _ingest_result_to_row,
+    _ioc_live_to_row,
+    _ioc_row_to_live,
     _is_unconfigured_client_error,
     _looks_like_test_runtime,
     _merge_record_update,
@@ -48,6 +51,9 @@ from app.services.threat_feed_ingestion import (
 _NOW = _utcnow_iso()
 _PAST = "2020-01-01T00:00:00Z"
 _FUTURE = "2099-12-31T23:59:59Z"
+_DB_ID_1 = "11111111-1111-4111-8111-111111111111"
+_DB_ID_2 = "22222222-2222-4222-8222-222222222222"
+_DB_ID_3 = "33333333-3333-4333-8333-333333333333"
 
 _PATCH_TARGET = "app.services.ioc_store._get_client"
 
@@ -55,6 +61,7 @@ _PATCH_TARGET = "app.services.ioc_store._get_client"
 def _make_record(
     *,
     ioc_id: str = "ioc-aaaa0000bbbb1111",
+    db_id: str | None = None,
     ioc_type: str = IOCTypeEnum.IPV4,
     value: str = "1.2.3.4",
     source: str = ThreatFeedSourceEnum.CUSTOM_IOC,
@@ -75,6 +82,7 @@ def _make_record(
 ) -> IOCRecord:
     return IOCRecord(
         ioc_id=ioc_id,
+        db_id=db_id or _DB_ID_1,
         ioc_type=ioc_type,
         value=value,
         source=source,
@@ -169,7 +177,7 @@ def _make_supabase_mock() -> MagicMock:
 def _row_from_record(record: IOCRecord) -> dict[str, Any]:
     """Build a row shaped like the live ioc_records table (non-column fields live in raw_context)."""
     return {
-        "id": record.ioc_id,
+        "id": record.db_id or str(uuid.uuid4()),
         "ioc_type": record.ioc_type,
         "ioc_value": record.value,
         "source_feed": record.source,
@@ -177,6 +185,7 @@ def _row_from_record(record: IOCRecord) -> dict[str, Any]:
         "confidence": record.confidence,
         "tags": record.tags,
         "raw_context": {
+            "public_ioc_id": record.ioc_id,
             "description": record.description,
             "org_id": record.org_id,
             "mitre_technique_id": record.mitre_technique_id,
@@ -229,15 +238,39 @@ def store(mock_client: MagicMock) -> Generator[IOCStore, None, None]:
 
 
 class TestHelpers:
+    def test_api_create_record_keeps_public_ioc_id_and_valid_db_id(self) -> None:
+        from app.api.ioc_management import IOCCreateRequest, _create_request_to_record
+
+        record = _create_request_to_record(IOCCreateRequest(value="1.2.3.4", ioc_type=IOCTypeEnum.IPV4))
+
+        assert record.ioc_id.startswith("ioc-")
+        assert str(uuid.UUID(record.db_id or "")) == record.db_id
+
     def test_record_to_row_maps_fields(self) -> None:
         record = _make_record(extra={"a": 1}, tags=["x", "y"])
         row = _record_to_row(record)
 
         assert row["ioc_id"] == record.ioc_id
+        assert row["db_id"] == record.db_id
         assert row["ioc_type"] == record.ioc_type
         assert row["value"] == record.value
         assert row["tags"] == ["x", "y"]
         assert row["extra"] == {"a": 1}
+
+    def test_live_insert_payload_uses_db_id_and_public_ioc_id(self) -> None:
+        record = _make_record()
+        live = _ioc_row_to_live(_record_to_row(record))
+
+        assert live["id"] == record.db_id
+        assert str(uuid.UUID(live["id"])) == live["id"]
+        assert live["raw_context"]["public_ioc_id"] == record.ioc_id
+
+    def test_live_row_without_public_ioc_id_falls_back_to_database_id(self) -> None:
+        database_id = str(uuid.uuid4())
+        legacy_row = _ioc_live_to_row({"id": database_id, "raw_context": {}, "ioc_type": "ipv4", "ioc_value": "1.2.3.4"})
+
+        assert legacy_row["db_id"] == database_id
+        assert legacy_row["ioc_id"] == database_id
 
     def test_row_to_record_parses_json_string_tags_and_extra(self) -> None:
         row = {
@@ -266,6 +299,8 @@ class TestHelpers:
         assert record.tags == ["alpha", "beta"]
         assert record.extra == {"k": "v"}
         assert record.ioc_id == "ioc-1"
+        assert record.db_id
+        assert str(uuid.UUID(record.db_id)) == record.db_id
 
     def test_row_to_record_parses_csv_tags_and_invalid_extra(self) -> None:
         row = {
@@ -629,19 +664,23 @@ class TestUpsertIoc:
         mock_client.table.return_value = builder
 
         with patch(_PATCH_TARGET, return_value=mock_client):
-            result = IOCStore().upsert_ioc(_make_record())
+            record = _make_record()
+            result = IOCStore().upsert_ioc(record)
 
         assert result is True
+        payload = builder.insert.call_args[0][0]
+        assert payload["id"] == record.db_id
+        assert payload["raw_context"]["public_ioc_id"] == record.ioc_id
 
     def test_update_existing_merges_confidence(self, mock_client: MagicMock) -> None:
         existing_row = {
-            "id": "ioc-aaaa0000bbbb1111",
+            "id": _DB_ID_1,
             "confidence": 0.5,
             "tags": ["old-tag"],
-            "raw_context": {"description": "old desc", "extra": {}, "expiry": None},
+            "raw_context": {"public_ioc_id": "ioc-aaaa0000bbbb1111", "description": "old desc", "extra": {}, "expiry": None},
             "is_active": True,
         }
-        builder = _sequential_builder(_resp(data=existing_row), _resp(data=[existing_row]))
+        builder = _make_builder(data=[existing_row])
         mock_client.table.return_value = builder
 
         with patch(_PATCH_TARGET, return_value=mock_client):
@@ -650,16 +689,19 @@ class TestUpsertIoc:
         assert result is True
         payload: dict[str, Any] = builder.update.call_args[0][0]
         assert payload["confidence"] == 0.9
+        assert payload["id"] == _DB_ID_1
+        assert payload["raw_context"]["public_ioc_id"] == "ioc-aaaa0000bbbb1111"
+        builder.eq.assert_called_with("id", _DB_ID_1)
 
     def test_update_existing_merges_tags(self, mock_client: MagicMock) -> None:
         existing_row = {
-            "id": "ioc-aaaa0000bbbb1111",
+            "id": _DB_ID_1,
             "confidence": 0.5,
             "tags": ["alpha"],
-            "raw_context": {"description": "", "extra": {}, "expiry": None},
+            "raw_context": {"public_ioc_id": "ioc-aaaa0000bbbb1111", "description": "", "extra": {}, "expiry": None},
             "is_active": True,
         }
-        builder = _sequential_builder(_resp(data=existing_row), _resp(data=[existing_row]))
+        builder = _make_builder(data=[existing_row])
         mock_client.table.return_value = builder
 
         with patch(_PATCH_TARGET, return_value=mock_client):
@@ -669,16 +711,18 @@ class TestUpsertIoc:
         payload = builder.update.call_args[0][0]
         assert "alpha" in payload["tags"]
         assert "beta" in payload["tags"]
+        assert payload["id"] == _DB_ID_1
+        assert payload["raw_context"]["public_ioc_id"] == "ioc-aaaa0000bbbb1111"
 
     def test_description_non_empty_incoming_wins(self, mock_client: MagicMock) -> None:
         existing_row = {
-            "id": "ioc-aaaa0000bbbb1111",
+            "id": _DB_ID_1,
             "confidence": 0.5,
             "tags": [],
-            "raw_context": {"description": "", "extra": {}, "expiry": None},
+            "raw_context": {"public_ioc_id": "ioc-aaaa0000bbbb1111", "description": "", "extra": {}, "expiry": None},
             "is_active": True,
         }
-        builder = _sequential_builder(_resp(data=existing_row), _resp(data=[existing_row]))
+        builder = _make_builder(data=[existing_row])
         mock_client.table.return_value = builder
 
         with patch(_PATCH_TARGET, return_value=mock_client):
@@ -686,6 +730,7 @@ class TestUpsertIoc:
 
         payload = builder.update.call_args[0][0]
         assert payload["raw_context"]["description"] == "new description"
+        assert payload["raw_context"]["public_ioc_id"] == "ioc-aaaa0000bbbb1111"
 
     def test_upsert_ioc_configuration_error_returns_false_when_fallback_not_allowed(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
@@ -712,10 +757,7 @@ class TestBulkUpsert:
         assert (inserted, updated, skipped) == (0, 0, 0)
 
     def test_deduplication_within_batch(self, mock_client: MagicMock) -> None:
-        builder = _sequential_builder(
-            _resp(data=[]),
-            _resp(data=[{"ioc_id": "ioc-aaaa0000bbbb1111"}]),
-        )
+        builder = _make_builder(data=[])
         mock_client.table.return_value = builder
 
         r1 = _make_record(ioc_id="ioc-aaaa0000bbbb1111", confidence=0.7)
@@ -728,16 +770,15 @@ class TestBulkUpsert:
         insert_payload = builder.insert.call_args[0][0]
         assert isinstance(insert_payload, list)
         assert len(insert_payload) == 1
+        assert insert_payload[0]["id"] == r1.db_id
+        assert insert_payload[0]["raw_context"]["public_ioc_id"] == "ioc-aaaa0000bbbb1111"
 
     def test_bulk_upsert_inserts_new_records(self, mock_client: MagicMock) -> None:
-        builder = _sequential_builder(
-            _resp(data=[]),
-            _resp(data=[{"ioc_id": "x"}, {"ioc_id": "y"}]),
-        )
+        builder = _make_builder(data=[])
         mock_client.table.return_value = builder
 
         r1 = _make_record(ioc_id="ioc-0001", value="10.0.0.1")
-        r2 = _make_record(ioc_id="ioc-0002", value="10.0.0.2")
+        r2 = _make_record(ioc_id="ioc-0002", db_id=_DB_ID_2, value="10.0.0.2")
 
         with patch(_PATCH_TARGET, return_value=mock_client):
             inserted, updated, skipped = IOCStore().bulk_upsert([r1, r2])
@@ -745,16 +786,19 @@ class TestBulkUpsert:
         assert inserted == 2
         assert updated == 0
         assert skipped == 0
+        insert_payload = builder.insert.call_args[0][0]
+        assert {payload["id"] for payload in insert_payload} == {r1.db_id, r2.db_id}
+        assert {payload["raw_context"]["public_ioc_id"] for payload in insert_payload} == {"ioc-0001", "ioc-0002"}
 
     def test_bulk_upsert_updates_existing_records_with_merge(self, mock_client: MagicMock) -> None:
         existing_row = {
-            "id": "ioc-0001",
+            "id": _DB_ID_1,
             "confidence": 0.4,
             "tags": ["existing-tag"],
-            "raw_context": {"description": "existing desc", "extra": {"k": "v"}, "expiry": None},
+            "raw_context": {"public_ioc_id": "ioc-0001", "description": "existing desc", "extra": {"k": "v"}, "expiry": None},
             "is_active": True,
         }
-        builder = _sequential_builder(_resp(data=[existing_row]), _resp(data=[existing_row]))
+        builder = _make_builder(data=[existing_row])
         mock_client.table.return_value = builder
 
         r = _make_record(ioc_id="ioc-0001", confidence=0.95, tags=["new-tag"])
@@ -768,16 +812,19 @@ class TestBulkUpsert:
         assert update_payload["confidence"] == 0.95
         assert "existing-tag" in update_payload["tags"]
         assert "new-tag" in update_payload["tags"]
+        assert update_payload["id"] == _DB_ID_1
+        assert update_payload["raw_context"]["public_ioc_id"] == "ioc-0001"
+        builder.eq.assert_called_with("id", _DB_ID_1)
 
     def test_bulk_upsert_overwrite_replaces_row(self, mock_client: MagicMock) -> None:
         existing_row = {
-            "id": "ioc-0001",
+            "id": _DB_ID_1,
             "confidence": 0.4,
             "tags": ["old"],
-            "raw_context": {"description": "old", "extra": {}, "expiry": None},
+            "raw_context": {"public_ioc_id": "ioc-0001", "description": "old", "extra": {}, "expiry": None},
             "is_active": True,
         }
-        builder = _sequential_builder(_resp(data=[existing_row]), _resp(data=[existing_row]))
+        builder = _make_builder(data=[existing_row])
         mock_client.table.return_value = builder
 
         r = _make_record(ioc_id="ioc-0001", confidence=0.1, tags=["replacement"])
@@ -791,19 +838,18 @@ class TestBulkUpsert:
 
     def test_bulk_upsert_update_error_increments_skipped(self, mock_client: MagicMock) -> None:
         existing_row = {
-            "id": "ioc-0001",
+            "id": _DB_ID_1,
             "confidence": 0.4,
             "tags": [],
-            "raw_context": {"description": "", "extra": {}, "expiry": None},
+            "raw_context": {"public_ioc_id": "ioc-0001", "description": "", "extra": {}, "expiry": None},
             "is_active": True,
         }
-        builder = _make_builder()
-        builder.execute.side_effect = [_resp(data=[existing_row]), _resp(data=[])]
-        builder.update.side_effect = [builder, RuntimeError("update failed")]
+        builder = _make_builder(data=[existing_row])
+        builder.update.side_effect = RuntimeError("update failed")
         mock_client.table.return_value = builder
 
         r1 = _make_record(ioc_id="ioc-0001")
-        r2 = _make_record(ioc_id="ioc-0002")
+        r2 = _make_record(ioc_id="ioc-0002", db_id=_DB_ID_2)
 
         with patch(_PATCH_TARGET, return_value=mock_client):
             inserted, updated, skipped = IOCStore().bulk_upsert([r1, r2])
@@ -1172,13 +1218,14 @@ class TestFilterIocs:
 
 class TestDeactivateIoc:
     def test_returns_true_when_record_updated(self, mock_client: MagicMock) -> None:
-        builder = _make_builder(data=[{"id": "ioc-0001"}])
+        builder = _make_builder(data=[{"id": _DB_ID_1, "raw_context": {"public_ioc_id": "ioc-0001"}}])
         mock_client.table.return_value = builder
 
         with patch(_PATCH_TARGET, return_value=mock_client):
             result = IOCStore().deactivate_ioc("ioc-0001")
 
         assert result is True
+        builder.eq.assert_called_with("id", _DB_ID_1)
 
     def test_returns_false_when_no_row_updated(self, mock_client: MagicMock) -> None:
         builder = _make_builder(data=[])
@@ -1198,7 +1245,7 @@ class TestDeactivateIoc:
         assert result is False
 
     def test_sets_active_false_in_payload(self, mock_client: MagicMock) -> None:
-        builder = _make_builder(data=[{"id": "ioc-0001"}])
+        builder = _make_builder(data=[{"id": _DB_ID_1, "raw_context": {"public_ioc_id": "ioc-0001"}}])
         mock_client.table.return_value = builder
 
         with patch(_PATCH_TARGET, return_value=mock_client):
@@ -1207,15 +1254,17 @@ class TestDeactivateIoc:
         update_payload = builder.update.call_args[0][0]
         assert update_payload["is_active"] is False
         assert "last_seen_feed" in update_payload
+        builder.eq.assert_called_with("id", _DB_ID_1)
 
 
 class TestDeleteIoc:
     def test_returns_true_when_deleted(self, mock_client: MagicMock) -> None:
-        builder = _make_builder(data=[{"id": "ioc-1"}])
+        builder = _make_builder(data=[{"id": _DB_ID_1, "raw_context": {"public_ioc_id": "ioc-1"}}])
         mock_client.table.return_value = builder
 
         with patch(_PATCH_TARGET, return_value=mock_client):
             assert IOCStore().delete_ioc("ioc-1") is True
+        builder.eq.assert_called_with("id", _DB_ID_1)
 
     def test_returns_false_when_not_deleted(self, mock_client: MagicMock) -> None:
         builder = _make_builder(data=[])
@@ -1233,7 +1282,7 @@ class TestDeleteIoc:
 
 class TestDeleteByIngestId:
     def test_returns_deleted_count(self, mock_client: MagicMock) -> None:
-        builder = _make_builder(data=[{"id": "ioc-1"}, {"id": "ioc-2"}])
+        builder = _make_builder(data=[{"id": _DB_ID_1}, {"id": _DB_ID_2}])
         mock_client.table.return_value = builder
 
         with patch(_PATCH_TARGET, return_value=mock_client):
@@ -1249,7 +1298,7 @@ class TestDeleteByIngestId:
 
 class TestPruneExpired:
     def test_skips_pruning_on_supabase_path(self, mock_client: MagicMock) -> None:
-        builder = _make_builder(data=[{"id": "ioc-1"}, {"id": "ioc-2"}])
+        builder = _make_builder(data=[{"id": _DB_ID_1}, {"id": _DB_ID_2}])
         mock_client.table.return_value = builder
 
         with patch(_PATCH_TARGET, return_value=mock_client):
@@ -1279,9 +1328,9 @@ class TestCountIocs:
 
     def test_org_count_scoped_in_python(self, mock_client: MagicMock) -> None:
         rows = [
-            {"id": "ioc-1", "raw_context": {"org_id": "org-1"}},
-            {"id": "ioc-2", "raw_context": {"org_id": "org-2"}},
-            {"id": "ioc-3", "raw_context": {}},
+            {"id": _DB_ID_1, "raw_context": {"org_id": "org-1"}},
+            {"id": _DB_ID_2, "raw_context": {"org_id": "org-2"}},
+            {"id": _DB_ID_3, "raw_context": {}},
         ]
         builder = _make_builder(data=rows, count=3)
         mock_client.table.return_value = builder
@@ -1468,7 +1517,7 @@ class TestHealthCheck:
         assert result["backend"] == "fallback"
 
     def test_client_health_check_ok(self, mock_client: MagicMock) -> None:
-        builder = _make_builder(data=[{"id": "ioc-1"}], count=3)
+        builder = _make_builder(data=[{"id": _DB_ID_1}], count=3)
         mock_client.table.return_value = builder
 
         with patch(_PATCH_TARGET, return_value=mock_client):

@@ -52,6 +52,7 @@ def _make_ioc_record(
     ioc_id = f"ioc-{fingerprint[:16]}"
     return IOCRecord(
         ioc_id=ioc_id,
+        db_id=str(uuid.uuid4()),
         ioc_type=ioc_type,
         value=value,
         source=source,
@@ -223,6 +224,8 @@ class TestParseMitreAttack:
         records, errors = _parse_mitre_attack(self._bundle([self._technique("T1059")]), "ingest-test", None)
         assert len(records) == 1
         assert errors == []
+        assert records[0].ioc_id.startswith("ioc-")
+        assert str(uuid.UUID(records[0].db_id or "")) == records[0].db_id
         rec = records[0]
         assert rec.value == "T1059"
         assert rec.ioc_type == IOCTypeEnum.MITRE_TECHNIQUE
@@ -295,6 +298,7 @@ class TestParseCisaKev:
         records, errors = _parse_cisa_kev(self._kev([self._vuln()]), "ingest-test", None)
         assert len(records) == 1
         assert errors == []
+        assert str(uuid.UUID(records[0].db_id or "")) == records[0].db_id
         rec = records[0]
         assert rec.value == "CVE-2021-44228"
         assert rec.ioc_type == IOCTypeEnum.CVE
@@ -369,6 +373,7 @@ class TestParseCustomIocJson:
         records, errors = _parse_custom_ioc_json(self._entries([self._entry()]), "ingest-test", None)
         assert len(records) == 1
         assert errors == []
+        assert str(uuid.UUID(records[0].db_id or "")) == records[0].db_id
         rec = records[0]
         assert rec.value == "198.51.100.99"
         assert rec.ioc_type == IOCTypeEnum.IPV4

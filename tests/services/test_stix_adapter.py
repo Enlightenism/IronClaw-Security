@@ -13,6 +13,7 @@ These tests are self-contained and do not call network endpoints.
 from __future__ import annotations
 
 from datetime import datetime
+import uuid
 
 from app.schemas.threat_detection import IOCTypeEnum, ThreatFeedSourceEnum
 from app.services.stix_adapter import (
@@ -85,6 +86,8 @@ def test_parse_stix_indicator_produces_mitre_fields_and_extras():
     assert rec.extra.get("mitre_tactic") == "initial-access"
     # Tag mitre-attack present
     assert "mitre-attack" in rec.tags
+    assert rec.ioc_id.startswith("ioc-")
+    assert str(uuid.UUID(rec.db_id or "")) == rec.db_id
 
 
 def test_parse_stix_sco_file_hash_with_mitre_labels():
@@ -122,6 +125,8 @@ def test_parse_stix_sco_file_hash_with_mitre_labels():
     assert rec.extra.get("mitre_technique_id") == "T1059"
     assert rec.extra.get("mitre_tactic") == "privilege-escalation"
     assert "mitre-attack" in rec.tags
+    assert rec.ioc_id.startswith("ioc-")
+    assert str(uuid.UUID(rec.db_id or "")) == rec.db_id
 
 
 def test_parse_stix_bundle_integration_multiple_objects():

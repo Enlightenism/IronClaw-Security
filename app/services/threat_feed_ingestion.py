@@ -14,6 +14,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 import urllib.error
 import urllib.request
+import uuid
 from uuid import uuid4
 
 from app.schemas.threat_detection import (
@@ -42,6 +43,19 @@ _MAX_IOC_STORE_SIZE = 50_000
 _MAX_FEED_HISTORY_SIZE = 200
 _IOC_ID_PREFIX = "ioc-"
 _INGEST_ID_PREFIX = "ingest-"
+
+
+def _valid_db_id(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        return str(uuid.UUID(str(value)))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _ensure_db_id(value: str | None) -> str:
+    return _valid_db_id(value) or str(uuid.uuid4())
 
 
 # ---------------------------------------------------------------------------
@@ -79,10 +93,12 @@ class IOCRecord:
     active: bool = True
     feed_ingest_id: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    db_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "ioc_id": self.ioc_id,
+            "db_id": self.db_id,
             "ioc_type": self.ioc_type,
             "value": self.value,
             "source": self.source,
@@ -360,6 +376,7 @@ def _parse_mitre_attack(
             records.append(
                 IOCRecord(
                     ioc_id=ioc_id,
+                    db_id=str(uuid.uuid4()),
                     ioc_type=ioc_type,
                     value=value,
                     source=ThreatFeedSourceEnum.MITRE_ATTACK,
@@ -427,6 +444,7 @@ def _parse_cisa_kev(
             records.append(
                 IOCRecord(
                     ioc_id=ioc_id,
+                    db_id=str(uuid.uuid4()),
                     ioc_type=IOCTypeEnum.CVE,
                     value=value,
                     source=ThreatFeedSourceEnum.CISA_KEV,
@@ -625,6 +643,7 @@ def _custom_ioc_entry_to_record(
 
     return IOCRecord(
         ioc_id=ioc_id,
+        db_id=str(uuid.uuid4()),
         ioc_type=ioc_type,
         value=value,
         source=ThreatFeedSourceEnum.CUSTOM_IOC,
@@ -874,10 +893,30 @@ class ThreatFeedIngestionService:
         if not records:
             return 0, 0, 0
 
-        inserted, updated, skipped = self._store().bulk_upsert(records)
-
+        deduped: list[IOCRecord] = []
+        db_ids_by_ioc_id: dict[str, str] = {}
+        seen_ioc_ids: set[str] = set()
         with self._lock:
             for record in records:
+                existing = self._iocs.get(record.ioc_id)
+                if existing is not None:
+                    db_id = _ensure_db_id(existing.db_id)
+                    existing.db_id = db_id
+                    db_ids_by_ioc_id[record.ioc_id] = db_id
+                elif record.ioc_id in db_ids_by_ioc_id:
+                    db_id = db_ids_by_ioc_id[record.ioc_id]
+                else:
+                    db_id = _ensure_db_id(record.db_id)
+                    db_ids_by_ioc_id[record.ioc_id] = db_id
+                record.db_id = db_id
+                if record.ioc_id not in seen_ioc_ids:
+                    deduped.append(record)
+                    seen_ioc_ids.add(record.ioc_id)
+
+        inserted, updated, skipped = self._store().bulk_upsert(deduped)
+
+        with self._lock:
+            for record in deduped:
                 ioc_id = record.ioc_id
                 if ioc_id in self._iocs:
                     existing = self._iocs[ioc_id]
@@ -891,6 +930,7 @@ class ThreatFeedIngestionService:
 
                     self._iocs[ioc_id] = IOCRecord(
                         ioc_id=existing.ioc_id,
+                        db_id=existing.db_id,
                         ioc_type=existing.ioc_type,
                         value=existing.value,
                         source=existing.source,
