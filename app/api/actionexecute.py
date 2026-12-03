@@ -447,6 +447,7 @@ def executeaction(
                 owner_key=owner_key,
                 install_key_id=install_key_id,
                 platform=install_program,
+                units_used=int(receipt.consumed_units),
             )
         except Exception:  # noqa: BLE001
             logger.exception("actionexecute: threat generator update failed for key %s", install_key_id)

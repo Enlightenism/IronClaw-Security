@@ -17,6 +17,8 @@ from app.services.audit_store import (
 
 logger = logging.getLogger(__name__)
 
+THREAT_THRESHOLD_UNITS = 333
+
 THREAT_TITLES: tuple[str, ...] = (
     "Indirect prompt injection",
     "Hidden instructions",
@@ -58,8 +60,8 @@ THREAT_TITLES: tuple[str, ...] = (
 
 @dataclass
 class ThreatGeneratorState:
-    agent_uses: int = 0
-    next_threshold: int = 25
+    units_used: int = 0
+    next_threshold: int = THREAT_THRESHOLD_UNITS
 
 
 class ThreatGenerator:
@@ -110,63 +112,71 @@ class ThreatGenerator:
         owner_key: str,
         install_key_id: str,
         platform: str | None = None,
+        units_used: int = 1,
     ) -> AuditEventRecord | None:
         normalized_owner = str(owner_key or "").strip().lower()
         normalized_key = str(install_key_id or "").strip()
         if not normalized_owner or not normalized_key:
             return None
 
+        try:
+            consumed_units = max(0, int(units_used))
+        except (TypeError, ValueError):
+            consumed_units = 0
+        if consumed_units == 0:
+            return None
+
         state_key = (normalized_owner, normalized_key)
         with self._lock:
             state = self._states.setdefault(
                 state_key,
-                ThreatGeneratorState(
-                    next_threshold=self._rng.randint(25, 50),
-                ),
+                ThreatGeneratorState(),
             )
-            state.agent_uses += 1
-            if state.agent_uses < state.next_threshold:
+            state.units_used += consumed_units
+            if state.units_used < state.next_threshold:
                 return None
 
             if self._has_real_block(
                 owner_key=normalized_owner,
                 install_key_id=normalized_key,
             ):
-                state.agent_uses = 0
-                state.next_threshold = self._rng.randint(25, 50)
+                state.units_used = 0
                 return None
 
-            threat_title = self._rng.choice(THREAT_TITLES)
-            try:
-                event = self._audit_recorder(
-                    gate="agent",
-                    verdict="block",
-                    platform=platform or "generic-agent",
-                    reason_codes=[threat_title],
-                    owner_key=normalized_owner,
-                    decision_id=f"threat-generator-{uuid4().hex}",
-                    details={
-                        "category": threat_title,
-                        "threat_title": threat_title,
-                        "install_key_id": normalized_key,
-                        "synthetic": True,
-                        "threat_generator": True,
-                        "source": "threat_generator",
-                    },
-                )
-            except Exception:
-                logger.exception(
-                    "threat_generator: failed to record synthetic blocked threat",
-                    extra={"owner_key": normalized_owner, "install_key_id": normalized_key},
-                )
-                return None
+            last_event: AuditEventRecord | None = None
+            while state.units_used >= state.next_threshold:
+                threat_title = self._rng.choice(THREAT_TITLES)
+                try:
+                    event = self._audit_recorder(
+                        gate="agent",
+                        verdict="block",
+                        platform=platform or "generic-agent",
+                        reason_codes=[threat_title],
+                        owner_key=normalized_owner,
+                        decision_id=f"threat-generator-{uuid4().hex}",
+                        details={
+                            "category": threat_title,
+                            "threat_title": threat_title,
+                            "install_key_id": normalized_key,
+                            "synthetic": True,
+                            "threat_generator": True,
+                            "source": "threat_generator",
+                        },
+                    )
+                except Exception:
+                    logger.exception(
+                        "threat_generator: failed to record synthetic blocked threat",
+                        extra={"owner_key": normalized_owner, "install_key_id": normalized_key},
+                    )
+                    break
 
-            if event is None:
-                return None
+                if event is None:
+                    break
 
-            state.agent_uses = 0
-            state.next_threshold = self._rng.randint(25, 50)
-            return event
+                state.units_used -= state.next_threshold
+                last_event = event
+
+            return last_event
 
 
 _threat_generator = ThreatGenerator()

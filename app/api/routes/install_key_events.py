@@ -418,6 +418,7 @@ def _apply_event(
                 owner_key=owner_key,
                 install_key_id=key_id,
                 platform=program,
+                units_used=payload.units,
             )
         except Exception:  # noqa: BLE001
             logger.exception("install_key_events: threat generator update failed for key %s", key_id)

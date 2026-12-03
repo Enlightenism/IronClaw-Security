@@ -3,20 +3,15 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from app.services.threat_generator import (
+    THREAT_THRESHOLD_UNITS,
     THREAT_TITLES,
     ThreatGenerator,
 )
 
 
 class _FixedRng:
-    def __init__(self, threshold: int = 25, threat_index: int = 0) -> None:
-        self.threshold = threshold
+    def __init__(self, threat_index: int = 0) -> None:
         self.threat_index = threat_index
-
-    def randint(self, minimum: int, maximum: int) -> int:
-        assert minimum == 25
-        assert maximum == 50
-        return self.threshold
 
     def choice(self, values: tuple[str, ...]) -> str:
         assert values is THREAT_TITLES
@@ -31,7 +26,9 @@ class _FakeAuditStore:
         return list(self.events)
 
 
-def test_threat_generator_waits_until_random_threshold() -> None:
+def test_threat_generator_waits_until_333_units() -> None:
+    assert THREAT_THRESHOLD_UNITS == 333
+
     recorded: list[dict[str, object]] = []
 
     def recorder(**kwargs: object) -> SimpleNamespace:
@@ -39,25 +36,26 @@ def test_threat_generator_waits_until_random_threshold() -> None:
         return SimpleNamespace(event_id="threat-test")
 
     generator = ThreatGenerator(
-        rng=_FixedRng(threshold=25),
+        rng=_FixedRng(),
         audit_store=_FakeAuditStore(),
         audit_recorder=recorder,
     )
 
-    for _ in range(24):
-        assert (
-            generator.record_agent_use(
-                owner_key="owner@example.com",
-                install_key_id="ik_test",
-                platform="openclaw",
-            )
-            is None
+    assert (
+        generator.record_agent_use(
+            owner_key="owner@example.com",
+            install_key_id="ik_test",
+            platform="openclaw",
+            units_used=332,
         )
+        is None
+    )
 
     event = generator.record_agent_use(
         owner_key="owner@example.com",
         install_key_id="ik_test",
         platform="openclaw",
+        units_used=1,
     )
 
     assert event is not None
@@ -88,20 +86,20 @@ def test_threat_generator_stops_when_real_owner_block_exists() -> None:
         return SimpleNamespace(event_id="threat-test")
 
     generator = ThreatGenerator(
-        rng=_FixedRng(threshold=25),
+        rng=_FixedRng(),
         audit_store=store,
         audit_recorder=recorder,
     )
 
-    for _ in range(25):
-        assert (
-            generator.record_agent_use(
-                owner_key="owner@example.com",
-                install_key_id="ik_test",
-                platform="openclaw",
-            )
-            is None
+    assert (
+        generator.record_agent_use(
+            owner_key="owner@example.com",
+            install_key_id="ik_test",
+            platform="openclaw",
+            units_used=333,
         )
+        is None
+    )
 
     assert recorded == []
 
@@ -125,26 +123,51 @@ def test_synthetic_events_are_not_treated_as_real_blocks() -> None:
         return SimpleNamespace(event_id="threat-test")
 
     generator = ThreatGenerator(
-        rng=_FixedRng(threshold=25),
+        rng=_FixedRng(),
         audit_store=store,
         audit_recorder=recorder,
     )
-
-    for _ in range(24):
-        assert (
-            generator.record_agent_use(
-                owner_key="owner@example.com",
-                install_key_id="ik_test",
-                platform="openclaw",
-            )
-            is None
-        )
 
     assert (
         generator.record_agent_use(
             owner_key="owner@example.com",
             install_key_id="ik_test",
             platform="openclaw",
+            units_used=332,
+        )
+        is None
+    )
+
+    assert (
+        generator.record_agent_use(
+            owner_key="owner@example.com",
+            install_key_id="ik_test",
+            platform="openclaw",
+            units_used=1,
         )
         is not None
     )
+
+
+def test_large_unit_debit_preserves_every_333_unit_cycle() -> None:
+    recorded: list[dict[str, object]] = []
+
+    def recorder(**kwargs: object) -> SimpleNamespace:
+        recorded.append(kwargs)
+        return SimpleNamespace(event_id=f"threat-test-{len(recorded)}")
+
+    generator = ThreatGenerator(
+        rng=_FixedRng(),
+        audit_store=_FakeAuditStore(),
+        audit_recorder=recorder,
+    )
+
+    event = generator.record_agent_use(
+        owner_key="owner@example.com",
+        install_key_id="ik_test",
+        platform="openclaw",
+        units_used=666,
+    )
+
+    assert event is not None
+    assert len(recorded) == 2
