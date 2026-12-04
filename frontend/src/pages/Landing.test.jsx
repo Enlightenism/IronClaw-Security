@@ -711,7 +711,23 @@ describe("Landing", () => {
     await renderLanding();
 
     const layers = screen.getByText("15 enforcement layers");
+    const ticker = screen.getByRole("region", {
+      name: "Platforms protected by IronClaw Security",
+    });
     const protection = screen.getByText("Protection From:");
+    expect(
+      layers.compareDocumentPosition(ticker) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      ticker.compareDocumentPosition(protection) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(ticker).getAllByText("Claude Code").length).toBeGreaterThan(
+      0,
+    );
+    expect(
+      within(ticker).getAllByText("GitHub Copilot").length,
+    ).toBeGreaterThan(0);
     expect(
       layers.compareDocumentPosition(protection) &
         Node.DOCUMENT_POSITION_FOLLOWING,

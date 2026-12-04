@@ -8,6 +8,7 @@ import ContactModal from "@/components/ContactModal";
 import CyberNewsTickers from "@/components/CyberNewsTickers";
 import PackageCarousel from "@/components/PackageCarousel";
 import PlatformTokenCosts from "@/components/PlatformTokenCosts";
+import PlatformsTicker from "@/components/PlatformsTicker";
 import WorkflowRoadmap from "@/components/WorkflowRoadmap";
 import { useAuth } from "@/context/AuthContext";
 import { useCountUp } from "@/hooks/useCountUp";
@@ -529,6 +530,8 @@ const Landing = () => {
               })}
             </div>
           </section>
+
+          <PlatformsTicker />
 
           <section className="relative z-10 mx-auto max-w-6xl bg-transparent px-6 py-8">
             <motion.div

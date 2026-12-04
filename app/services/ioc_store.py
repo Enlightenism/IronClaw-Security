@@ -74,7 +74,7 @@ def _ensure_db_id(value: Any) -> str:
 
 
 def _strip_primary_key_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    sanitized = {key: value for key, value in payload.items() if key in _SUPABASE_IOC_COLUMNS and key not in {"id", "db_id"}}
+    sanitized = {key: value for key, value in payload.items() if key in _SUPABASE_IOC_COLUMNS and key not in {"id", "db_id", "created_at", "updated_at"}}
     if "ioc_type" in sanitized:
         ioc_value = sanitized.get("ioc_value")
         sanitized["ioc_type"] = _db_safe_ioc_type(sanitized["ioc_type"], ioc_value)
@@ -1177,71 +1177,48 @@ class IOCStore:
 
             for batch_start in range(0, len(unique_records), MAX_BULK_UPSERT_BATCH):
                 batch = unique_records[batch_start : batch_start + MAX_BULK_UPSERT_BATCH]
-                db_ids_by_ioc_id: dict[str, str] = {}
-                db_ids: list[str] = []
-                for record in batch:
-                    ioc_id = _record_attr(record, "ioc_id", "iocid", default="")
-                    db_id = _resolve_db_id(runtime, ioc_id) or _ensure_db_id(_record_attr(record, "db_id", "dbid"))
-                    db_ids_by_ioc_id[ioc_id] = db_id
-                    if db_id not in db_ids:
-                        db_ids.append(db_id)
-                batch_inserted = 0
-                batch_updated = 0
                 try:
                     table = runtime.table(TABLE_IOCS)
-                    existing_resp = table.select("*").in_("id", db_ids).execute()
-                    existing_map: dict[str, dict[str, Any]] = {}
-                    existing_db_map: dict[str, dict[str, Any]] = {}
-                    existing_data = _extract_live_rows(existing_resp.data if existing_resp else None)
-                    for live_row in existing_data:
-                        # normalize existing mitre values for safe merges
-                        row = _ioc_live_to_row(live_row)
-                        if row.get("mitre_technique_id"):
-                            row["mitre_technique_id"] = mu.normalize_mitre(row.get("mitre_technique_id"))
-                        existing_map[row["ioc_id"]] = row
-                        existing_db_map[row["db_id"]] = row
-
-                    rows_to_insert: list[dict[str, Any]] = []
-                    rows_to_update: list[tuple[str, dict[str, Any]]] = []
+                    batch_rows_by_conflict: dict[tuple[str, str], tuple[IOCRecord, dict[str, Any]]] = {}
 
                     for record in batch:
-                        row = _record_to_row(record)
-                        # normalize incoming mitre
-                        if row.get("mitre_technique_id"):
-                            row["mitre_technique_id"] = mu.normalize_mitre(row["mitre_technique_id"])
-                        db_id = db_ids_by_ioc_id[row["ioc_id"]]
-                        existing = existing_map.get(row["ioc_id"]) or existing_db_map.get(db_id)
+                        legacy_row = _record_to_row(record)
+                        live_row = _ioc_row_to_live(legacy_row)
+                        ioc_type = str(live_row.get("ioc_type") or "").strip().lower()
+                        ioc_value = str(live_row.get("ioc_value") or "").strip()
+                        batch_rows_by_conflict[(ioc_type, ioc_value)] = (record, legacy_row)
+
+                    ioc_types = list(dict.fromkeys(ioc_type for ioc_type, _ in batch_rows_by_conflict))
+                    ioc_values = list(dict.fromkeys(ioc_value for _, ioc_value in batch_rows_by_conflict))
+
+                    existing_resp = table.select("*").in_("ioc_type", ioc_types).in_("ioc_value", ioc_values).execute()
+                    existing_map: dict[tuple[str, str], dict[str, Any]] = {}
+                    for live_row in _extract_live_rows(existing_resp.data if existing_resp else None):
+                        db_ioc_type = _db_safe_ioc_type(live_row.get("ioc_type"), live_row.get("ioc_value"))
+                        db_ioc_value = _normalize_value(str(live_row.get("ioc_value") or ""), db_ioc_type)
+                        existing_map[(db_ioc_type, db_ioc_value)] = _ioc_live_to_row(live_row)
+
+                    rows_to_upsert: list[dict[str, Any]] = []
+                    for (ioc_type, ioc_value), (record, legacy_row) in batch_rows_by_conflict.items():
+                        existing = existing_map.get((ioc_type, ioc_value))
                         if existing:
-                            existing["ioc_id"] = row["ioc_id"]
-                            existing["db_id"] = _ensure_db_id(existing.get("db_id") or db_id)
                             payload = _overwrite_record_update(record) if overwrite else _merge_record_update(existing, record)
-                            # normalize payload mitre field if present
                             if payload.get("mitre_technique_id"):
                                 payload["mitre_technique_id"] = mu.normalize_mitre(payload.get("mitre_technique_id"))
-                            rows_to_update.append((existing["db_id"], _ioc_row_to_live({**existing, **payload})))
-                            updated += 1
-                            batch_updated += 1
+                            live_payload = _ioc_row_to_live({**existing, **payload})
                         else:
-                            row["db_id"] = db_id
-                            rows_to_insert.append(_ioc_row_to_live(row))
-                            inserted += 1
-                            batch_inserted += 1
+                            live_payload = _ioc_row_to_live(legacy_row)
+                        rows_to_upsert.append(_strip_primary_key_payload(live_payload))
 
-                    if rows_to_insert:
-                        table.insert(rows_to_insert).execute()
-
-                    for ioc_id, payload in rows_to_update:
-                        try:
-                            safe_payload = _strip_primary_key_payload(payload)
-                            table.update(safe_payload).eq("id", ioc_id).execute()
-                        except Exception as exc:
-                            logger.error("iocstore.bulk_upsert.update_error ioc_id=%s %s", ioc_id, exc)
-                            updated -= 1
-                            skipped += 1
+                    table.upsert(rows_to_upsert, on_conflict="ioc_type,ioc_value").execute()
+                    updated += len(rows_to_upsert)
                 except Exception as exc:
-                    logger.error("iocstore.bulk_upsert.batch_error batch_start=%d %s", batch_start, exc)
-                    inserted -= batch_inserted
-                    updated -= batch_updated
+                    logger.error(
+                        "iocstore.bulk_upsert.batch_error batch_start=%d batch_size=%d %s",
+                        batch_start,
+                        len(batch),
+                        exc,
+                    )
                     skipped += len(batch)
 
             return inserted, updated, skipped

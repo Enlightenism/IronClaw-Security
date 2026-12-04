@@ -292,7 +292,16 @@ class TestHelpers:
         assert row["extra"]["engine_ioc_type"] == "mitre_tactic"
 
     def test_strip_primary_key_payload_removes_id_and_db_id(self) -> None:
-        payload = _strip_primary_key_payload({"id": _DB_ID_1, "db_id": _DB_ID_1, "ioc_type": "pattern", "confidence": 0.9})
+        payload = _strip_primary_key_payload(
+            {
+                "id": _DB_ID_1,
+                "db_id": _DB_ID_1,
+                "created_at": _NOW,
+                "updated_at": _NOW,
+                "ioc_type": "pattern",
+                "confidence": 0.9,
+            }
+        )
 
         assert payload == {"ioc_type": "other", "confidence": 90.0}
 
@@ -848,16 +857,20 @@ class TestBulkUpsert:
         r2 = _make_record(ioc_id="ioc-aaaa0000bbbb1111", confidence=0.9)
 
         with patch(_PATCH_TARGET, return_value=mock_client):
-            IOCStore().bulk_upsert([r1, r2])
+            inserted, updated, skipped = IOCStore().bulk_upsert([r1, r2])
 
-        assert builder.insert.call_count == 1
-        insert_payload = builder.insert.call_args[0][0]
-        assert isinstance(insert_payload, list)
-        assert len(insert_payload) == 1
-        assert insert_payload[0]["id"] == r1.db_id
-        assert insert_payload[0]["raw_context"]["public_ioc_id"] == "ioc-aaaa0000bbbb1111"
+        assert (inserted, updated, skipped) == (0, 1, 0)
+        upsert_payload = builder.upsert.call_args.args[0]
+        assert isinstance(upsert_payload, list)
+        assert len(upsert_payload) == 1
+        assert "id" not in upsert_payload[0]
+        assert "created_at" not in upsert_payload[0]
+        assert "updated_at" not in upsert_payload[0]
+        assert builder.upsert.call_args.kwargs == {"on_conflict": "ioc_type,ioc_value"}
+        builder.insert.assert_not_called()
+        builder.update.assert_not_called()
 
-    def test_bulk_upsert_inserts_new_records(self, mock_client: MagicMock) -> None:
+    def test_bulk_upsert_upserts_new_records(self, mock_client: MagicMock) -> None:
         builder = _make_builder(data=[])
         mock_client.table.return_value = builder
 
@@ -867,17 +880,26 @@ class TestBulkUpsert:
         with patch(_PATCH_TARGET, return_value=mock_client):
             inserted, updated, skipped = IOCStore().bulk_upsert([r1, r2])
 
-        assert inserted == 2
-        assert updated == 0
+        assert inserted == 0
+        assert updated == 2
         assert skipped == 0
-        insert_payload = builder.insert.call_args[0][0]
-        assert {payload["id"] for payload in insert_payload} == {r1.db_id, r2.db_id}
-        assert {payload["raw_context"]["public_ioc_id"] for payload in insert_payload} == {"ioc-0001", "ioc-0002"}
+        upsert_payload = builder.upsert.call_args.args[0]
+        assert {payload["ioc_value"] for payload in upsert_payload} == {"10.0.0.1", "10.0.0.2"}
+        assert all("id" not in payload for payload in upsert_payload)
+        assert all("created_at" not in payload for payload in upsert_payload)
+        assert all("updated_at" not in payload for payload in upsert_payload)
+        assert builder.upsert.call_args.kwargs == {"on_conflict": "ioc_type,ioc_value"}
+        builder.insert.assert_not_called()
+        builder.update.assert_not_called()
 
     def test_bulk_upsert_updates_existing_records_with_merge(self, mock_client: MagicMock) -> None:
         existing_row = {
             "id": _DB_ID_1,
-            "confidence": 0.4,
+            "ioc_type": "ip",
+            "ioc_value": "1.2.3.4",
+            "source_feed": "custom",
+            "severity": "medium",
+            "confidence": 40.0,
             "tags": ["existing-tag"],
             "raw_context": {"public_ioc_id": "ioc-0001", "description": "existing desc", "extra": {"k": "v"}, "expiry": None},
             "is_active": True,
@@ -892,13 +914,15 @@ class TestBulkUpsert:
 
         assert inserted == 0
         assert updated == 1
-        update_payload = builder.update.call_args[0][0]
-        assert update_payload["confidence"] == 95.0
-        assert "existing-tag" in update_payload["tags"]
-        assert "new-tag" in update_payload["tags"]
-        assert "id" not in update_payload
-        assert "db_id" not in update_payload
-        assert update_payload["raw_context"]["public_ioc_id"] == "ioc-0001"
+        upsert_payload = builder.upsert.call_args.args[0][0]
+        assert upsert_payload["confidence"] == 95.0
+        assert "existing-tag" in upsert_payload["tags"]
+        assert "new-tag" in upsert_payload["tags"]
+        assert "id" not in upsert_payload
+        assert "db_id" not in upsert_payload
+        assert "created_at" not in upsert_payload
+        assert "updated_at" not in upsert_payload
+        assert upsert_payload["raw_context"]["public_ioc_id"] == "ioc-0001"
         valid_columns = {
             "id",
             "ioc_type",
@@ -916,13 +940,71 @@ class TestBulkUpsert:
             "created_at",
             "updated_at",
         }
-        assert set(update_payload).issubset(valid_columns)
-        builder.eq.assert_called_with("id", _DB_ID_1)
+        assert set(upsert_payload).issubset(valid_columns)
+        assert builder.upsert.call_args.kwargs == {"on_conflict": "ioc_type,ioc_value"}
+        builder.insert.assert_not_called()
+        builder.update.assert_not_called()
+
+    def test_new_ioc_id_with_existing_type_value_uses_upsert_without_duplicate_error(
+        self,
+        mock_client: MagicMock,
+    ) -> None:
+        existing_row = {
+            "id": _DB_ID_1,
+            "ioc_type": "cve",
+            "ioc_value": "CVE-2024-1234",
+            "source_feed": "custom",
+            "severity": "high",
+            "confidence": 80.0,
+            "tags": ["existing-tag"],
+            "raw_context": {
+                "public_ioc_id": "ioc-existing",
+                "description": "existing desc",
+                "extra": {"old": "value", "cve_id": "CVE-2024-1234"},
+                "cve_id": "CVE-2024-1234",
+                "expiry": None,
+            },
+            "is_active": True,
+        }
+        builder = _make_builder(data=[existing_row])
+        mock_client.table.return_value = builder
+
+        incoming = _make_record(
+            ioc_id="ioc-new",
+            ioc_type=IOCTypeEnum.CVE,
+            value="CVE-2024-1234",
+            cve_id="CVE-2024-1234",
+            confidence=0.95,
+            tags=["new-tag"],
+            extra={"new": "value"},
+        )
+
+        with patch(_PATCH_TARGET, return_value=mock_client):
+            inserted, updated, skipped = IOCStore().bulk_upsert([incoming], overwrite=False)
+
+        assert (inserted, updated, skipped) == (0, 1, 0)
+        upsert_payload = builder.upsert.call_args.args[0][0]
+        assert upsert_payload["ioc_type"] == "cve"
+        assert upsert_payload["ioc_value"] == "CVE-2024-1234"
+        assert upsert_payload["tags"] == ["existing-tag", "new-tag"]
+        assert upsert_payload["raw_context"]["public_ioc_id"] == "ioc-existing"
+        assert upsert_payload["raw_context"]["extra"]["old"] == "value"
+        assert upsert_payload["raw_context"]["extra"]["new"] == "value"
+        assert "id" not in upsert_payload
+        assert "created_at" not in upsert_payload
+        assert "updated_at" not in upsert_payload
+        assert builder.upsert.call_args.kwargs == {"on_conflict": "ioc_type,ioc_value"}
+        builder.insert.assert_not_called()
+        builder.update.assert_not_called()
 
     def test_bulk_upsert_overwrite_replaces_row(self, mock_client: MagicMock) -> None:
         existing_row = {
             "id": _DB_ID_1,
-            "confidence": 0.4,
+            "ioc_type": "domain",
+            "ioc_value": "evil.com",
+            "source_feed": "custom",
+            "severity": "medium",
+            "confidence": 40.0,
             "tags": ["old"],
             "raw_context": {"public_ioc_id": "ioc-0001", "description": "old", "extra": {}, "expiry": None},
             "is_active": True,
@@ -933,22 +1015,22 @@ class TestBulkUpsert:
         r = _make_record(ioc_id="ioc-0001", confidence=0.1, tags=["replacement"])
 
         with patch(_PATCH_TARGET, return_value=mock_client):
-            IOCStore().bulk_upsert([r], overwrite=True)
+            inserted, updated, skipped = IOCStore().bulk_upsert([r], overwrite=True)
 
-        update_payload = builder.update.call_args[0][0]
-        assert update_payload["confidence"] == 10.0
-        assert update_payload["tags"] == ["replacement"]
+        assert (inserted, updated, skipped) == (0, 1, 0)
+        upsert_payload = builder.upsert.call_args.args[0][0]
+        assert upsert_payload["confidence"] == 10.0
+        assert upsert_payload["tags"] == ["replacement"]
+        assert "id" not in upsert_payload
+        assert "created_at" not in upsert_payload
+        assert "updated_at" not in upsert_payload
+        assert builder.upsert.call_args.kwargs == {"on_conflict": "ioc_type,ioc_value"}
+        builder.insert.assert_not_called()
+        builder.update.assert_not_called()
 
-    def test_bulk_upsert_update_error_increments_skipped(self, mock_client: MagicMock) -> None:
-        existing_row = {
-            "id": _DB_ID_1,
-            "confidence": 0.4,
-            "tags": [],
-            "raw_context": {"public_ioc_id": "ioc-0001", "description": "", "extra": {}, "expiry": None},
-            "is_active": True,
-        }
-        builder = _make_builder(data=[existing_row])
-        builder.update.side_effect = RuntimeError("update failed")
+    def test_bulk_upsert_upsert_error_increments_skipped(self, mock_client: MagicMock) -> None:
+        builder = _make_builder(data=[])
+        builder.upsert.side_effect = RuntimeError("bulk upsert failed")
         mock_client.table.return_value = builder
 
         r1 = _make_record(ioc_id="ioc-0001")
@@ -957,9 +1039,9 @@ class TestBulkUpsert:
         with patch(_PATCH_TARGET, return_value=mock_client):
             inserted, updated, skipped = IOCStore().bulk_upsert([r1, r2])
 
-        assert inserted == 1
+        assert inserted == 0
         assert updated == 0
-        assert skipped == 1
+        assert skipped == 2
 
     def test_bulk_upsert_batch_exception_increments_skipped(self, mock_client: MagicMock) -> None:
         mock_client.table.side_effect = RuntimeError("connection refused")
