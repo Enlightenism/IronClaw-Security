@@ -310,7 +310,8 @@ def guard_action(
     return response
 
 
-@router.post("/action-policy", response_model=ActionPolicyResponse)
+@router.post("/action-policy", response_model=ActionPolicyResponse, operation_id="guard_action_policy")
+@router.post("/action/policy", response_model=ActionPolicyResponse, operation_id="guard_action_policy_alias")
 def guard_action_policy(
     payload: ActionGuardRequest,
     request: Request,
@@ -381,7 +382,8 @@ def guard_action_policy(
     return response
 
 
-@router.post("/action-decision", response_model=ActionDecisionResponse)
+@router.post("/action-decision", response_model=ActionDecisionResponse, operation_id="guard_action_decision")
+@router.post("/action/decision", response_model=ActionDecisionResponse, operation_id="guard_action_decision_alias")
 def guard_action_decision(
     payload: ActionGuardRequest,
     request: Request,

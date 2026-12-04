@@ -39,6 +39,7 @@ from app.services.ioc_store import (
     _parse_tags,
     _record_to_row,
     _row_to_record,
+    _strip_primary_key_payload,
     set_ioc_store_backend,
 )
 from app.services.threat_feed_ingestion import (
@@ -253,10 +254,39 @@ class TestHelpers:
 
         assert row["ioc_id"] == record.ioc_id
         assert row["db_id"] == record.db_id
-        assert row["ioc_type"] == record.ioc_type
+        assert row["ioc_type"] == "ip"
         assert row["value"] == record.value
         assert row["tags"] == ["x", "y"]
         assert row["extra"] == {"a": 1}
+
+    def test_record_to_row_normalizes_mitre_type_and_preserves_engine_type(self) -> None:
+        record = _make_record(
+            ioc_type=IOCTypeEnum.MITRE_TECHNIQUE,
+            mitre_technique_id="T1059",
+            extra={"mitre_technique_id": "T1059"},
+        )
+
+        row = _record_to_row(record)
+
+        assert row["ioc_type"] == "pattern"
+        assert row["extra"]["engine_ioc_type"] == "mitre_technique"
+
+    def test_record_to_row_normalizes_mitre_tactic_type(self) -> None:
+        record = _make_record(
+            ioc_type=IOCTypeEnum.MITRE_TACTIC,
+            mitre_tactic="execution",
+            extra={"mitre_tactic": "execution"},
+        )
+
+        row = _record_to_row(record)
+
+        assert row["ioc_type"] == "pattern"
+        assert row["extra"]["engine_ioc_type"] == "mitre_tactic"
+
+    def test_strip_primary_key_payload_removes_id_and_db_id(self) -> None:
+        payload = _strip_primary_key_payload({"id": _DB_ID_1, "db_id": _DB_ID_1, "ioc_type": "pattern", "confidence": 0.9})
+
+        assert payload == {"ioc_type": "pattern", "confidence": 0.9}
 
     def test_live_insert_payload_uses_db_id_and_public_ioc_id(self) -> None:
         record = _make_record()
@@ -690,7 +720,8 @@ class TestUpsertIoc:
         assert result is True
         payload: dict[str, Any] = builder.update.call_args[0][0]
         assert payload["confidence"] == 0.9
-        assert payload["id"] == _DB_ID_1
+        assert "id" not in payload
+        assert "db_id" not in payload
         assert payload["raw_context"]["public_ioc_id"] == "ioc-aaaa0000bbbb1111"
         builder.eq.assert_called_with("id", _DB_ID_1)
 
@@ -712,7 +743,8 @@ class TestUpsertIoc:
         payload = builder.update.call_args[0][0]
         assert "alpha" in payload["tags"]
         assert "beta" in payload["tags"]
-        assert payload["id"] == _DB_ID_1
+        assert "id" not in payload
+        assert "db_id" not in payload
         assert payload["raw_context"]["public_ioc_id"] == "ioc-aaaa0000bbbb1111"
 
     def test_description_non_empty_incoming_wins(self, mock_client: MagicMock) -> None:
@@ -813,7 +845,8 @@ class TestBulkUpsert:
         assert update_payload["confidence"] == 0.95
         assert "existing-tag" in update_payload["tags"]
         assert "new-tag" in update_payload["tags"]
-        assert update_payload["id"] == _DB_ID_1
+        assert "id" not in update_payload
+        assert "db_id" not in update_payload
         assert update_payload["raw_context"]["public_ioc_id"] == "ioc-0001"
         builder.eq.assert_called_with("id", _DB_ID_1)
 

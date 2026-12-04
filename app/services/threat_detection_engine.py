@@ -883,6 +883,11 @@ class ThreatDetectionEngine:
 
         severity = _coerce_severity(getattr(rec, "severity", ThreatSeverityLevel.LOW))
         ioc_type = _enum_like_value(getattr(rec, "ioc_type", None) or getattr(rec, "type", None) or "unknown")
+        extra = getattr(rec, "extra", None)
+        if isinstance(extra, dict):
+            engine_ioc_type = str(extra.get("engine_ioc_type") or "").strip().lower()
+            if engine_ioc_type in {"mitre_technique", "mitre_tactic"}:
+                ioc_type = engine_ioc_type
         source = _enum_like_value(getattr(rec, "source", None) or getattr(rec, "feed", None) or "unknown")
         tags = _coerce_str_list(getattr(rec, "tags", []))
         risk_families = _coerce_str_list(getattr(rec, "risk_families", []))

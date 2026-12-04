@@ -22,6 +22,22 @@ def _route_dependency_names(route: APIRoute) -> set[str]:
     return {getattr(dependency.dependency, "__name__", repr(dependency.dependency)) for dependency in route.dependant.dependencies if getattr(dependency, "dependency", None) is not None}
 
 
+def test_create_app_registers_guard_routes_without_duplicates() -> None:
+    app = create_app()
+    route_signatures: dict[tuple[str, frozenset[str]], int] = {}
+
+    for route in app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        if route.path.startswith("/guard"):
+            for method in route.methods or set():
+                signature = (route.path, frozenset({method}))
+                route_signatures[signature] = route_signatures.get(signature, 0) + 1
+
+    duplicates = {signature: count for signature, count in route_signatures.items() if count > 1}
+    assert duplicates == {}, f"duplicate guard routes: {duplicates}"
+
+
 def test_create_app_registers_core_health_routes() -> None:
     app = create_app()
     route_map = {route.path: route for route in app.routes if isinstance(route, APIRoute)}

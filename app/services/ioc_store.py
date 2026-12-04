@@ -11,7 +11,12 @@ import uuid
 
 from app.core.supabase import get_supabase_service_client
 from app.services import mitre_utils as mu  # canonical MITRE helpers
-from app.services.threat_feed_ingestion import FeedIngestResult, IOCFilterRequest, IOCRecord
+from app.services.threat_feed_ingestion import (
+    FeedIngestResult,
+    IOCFilterRequest,
+    IOCRecord,
+    _db_safe_ioc_type,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +52,21 @@ def _valid_uuid(value: Any) -> str | None:
 
 def _ensure_db_id(value: Any) -> str:
     return _valid_uuid(value) or str(uuid.uuid4())
+
+
+def _strip_primary_key_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    sanitized = dict(payload)
+    sanitized.pop("id", None)
+    sanitized.pop("db_id", None)
+    return sanitized
+
+
+def _normalize_record_extra(record: IOCRecord) -> dict[str, Any]:
+    extra = dict(_record_attr(record, "extra", default={}) or {})
+    raw_ioc_type = str(_record_attr(record, "ioc_type", "ioctype", default="") or "").strip().lower()
+    if raw_ioc_type in {"mitre_technique", "mitre_tactic"}:
+        extra.setdefault("engine_ioc_type", raw_ioc_type)
+    return extra
 
 
 def _detect_ioc_type(value: str) -> str:
@@ -96,10 +116,12 @@ def _record_to_row(record: IOCRecord) -> dict[str, Any]:
     mitre_raw = _record_attr(record, "mitre_technique_id", "mitretechniqueid")
     mitre_norm = mu.normalize_mitre(mitre_raw)
     ioc_id = _record_attr(record, "ioc_id", "iocid", default="")
+    extra = _normalize_record_extra(record)
+    raw_ioc_type = _record_attr(record, "ioc_type", "ioctype", default="unknown")
     return {
         "ioc_id": ioc_id,
         "db_id": _ensure_db_id(_record_attr(record, "db_id", "dbid")),
-        "ioc_type": _record_attr(record, "ioc_type", "ioctype", default="unknown"),
+        "ioc_type": _db_safe_ioc_type(raw_ioc_type),
         "value": _record_attr(record, "value", default=""),
         "source": _record_attr(record, "source", default="internal"),
         "severity": _record_attr(record, "severity", default="medium"),
@@ -115,7 +137,7 @@ def _record_to_row(record: IOCRecord) -> dict[str, Any]:
         "expiry": _record_attr(record, "expiry"),
         "active": bool(_record_attr(record, "active", default=True)),
         "feed_ingest_id": _record_attr(record, "feed_ingest_id", "feedingestid", default=""),
-        "extra": dict(_record_attr(record, "extra", default={}) or {}),
+        "extra": extra,
     }
 
 
@@ -149,10 +171,12 @@ def _parse_extra(raw: Any) -> dict[str, Any]:
 def _row_to_record(row: dict[str, Any]) -> IOCRecord:
     tags = _parse_tags(row.get("tags"))
     extra = _parse_extra(row.get("extra"))
+    engine_ioc_type = str(extra.get("engine_ioc_type") or "").strip().lower()
+    ioc_type = engine_ioc_type if engine_ioc_type in {"mitre_technique", "mitre_tactic"} else _db_safe_ioc_type(row.get("ioc_type", "unknown"))
     return IOCRecord(
         ioc_id=row.get("ioc_id", ""),
         db_id=_ensure_db_id(row.get("db_id")),
-        ioc_type=row.get("ioc_type", "unknown"),
+        ioc_type=ioc_type,
         value=row.get("value", ""),
         source=row.get("source", "internal"),
         severity=row.get("severity", "medium"),
@@ -196,7 +220,7 @@ def _merge_record_update(existing: dict[str, Any], record: IOCRecord) -> dict[st
     values where appropriate.
     """
     merged_tags = sorted(set(_parse_tags(existing.get("tags"))) | set(_record_attr(record, "tags", default=[]) or []))
-    merged_extra = {**_parse_extra(existing.get("extra")), **dict(_record_attr(record, "extra", default={}) or {})}
+    merged_extra = {**_parse_extra(existing.get("extra")), **_normalize_record_extra(record)}
     incoming_description = _record_attr(record, "description", default="") or ""
 
     # Normalize incoming mitre id if present, otherwise preserve existing normalized value
@@ -226,8 +250,10 @@ def _overwrite_record_update(record: IOCRecord) -> dict[str, Any]:
     """
     mitre_raw = _record_attr(record, "mitre_technique_id", "mitretechniqueid")
     mitre_norm = mu.normalize_mitre(mitre_raw)
+    extra = _normalize_record_extra(record)
+    raw_ioc_type = _record_attr(record, "ioc_type", "ioctype", default="unknown")
     return {
-        "ioc_type": _record_attr(record, "ioc_type", "ioctype", default="unknown"),
+        "ioc_type": _db_safe_ioc_type(raw_ioc_type),
         "value": _record_attr(record, "value", default=""),
         "source": _record_attr(record, "source", default="internal"),
         "severity": _record_attr(record, "severity", default="medium"),
@@ -242,7 +268,7 @@ def _overwrite_record_update(record: IOCRecord) -> dict[str, Any]:
         "expiry": _record_attr(record, "expiry"),
         "active": bool(_record_attr(record, "active", default=True)),
         "feed_ingest_id": _record_attr(record, "feed_ingest_id", "feedingestid", default=""),
-        "extra": dict(_record_attr(record, "extra", default={}) or {}),
+        "extra": extra,
     }
 
 
@@ -263,15 +289,19 @@ def _ioc_row_to_live(row: dict[str, Any]) -> dict[str, Any]:
     """Translate a legacy-shaped IOC row into ioc_records columns. Fields without a live column go into raw_context."""
     public_ioc_id = row.get("ioc_id", "") or ""
     db_id = _ensure_db_id(row.get("db_id"))
+    raw_ioc_type = str(row.get("ioc_type", "unknown") or "unknown").strip().lower()
+    extra = dict(row.get("extra") or {})
+    if raw_ioc_type in {"mitre_technique", "mitre_tactic"}:
+        extra.setdefault("engine_ioc_type", raw_ioc_type)
     return {
         "id": db_id,
-        "ioc_type": row.get("ioc_type", "unknown"),
+        "ioc_type": _db_safe_ioc_type(raw_ioc_type),
         "ioc_value": row.get("value", ""),
         "source_feed": row.get("source", "internal"),
         "severity": row.get("severity", "medium"),
         "confidence": float(row.get("confidence", 0.0) or 0.0),
         "tags": _parse_tags(row.get("tags")),
-        "raw_context": {field: public_ioc_id if field == "public_ioc_id" else row.get(field) for field in _RAW_CONTEXT_FIELDS},
+        "raw_context": {field: public_ioc_id if field == "public_ioc_id" else (extra if field == "extra" else row.get(field)) for field in _RAW_CONTEXT_FIELDS},
         "first_seen_feed": row.get("first_seen") or _utcnow_iso(),
         "last_seen_feed": row.get("last_seen") or _utcnow_iso(),
         "last_synced_at": _utcnow_iso(),
@@ -283,10 +313,13 @@ def _ioc_live_to_row(row: dict[str, Any]) -> dict[str, Any]:
     raw = _parse_extra(row.get("raw_context"))
     database_id = row.get("id")
     public_ioc_id = raw.get("public_ioc_id")
+    extra = _parse_extra(raw.get("extra"))
+    engine_ioc_type = str(extra.get("engine_ioc_type") or "").strip().lower()
+    ioc_type = engine_ioc_type if engine_ioc_type in {"mitre_technique", "mitre_tactic"} else _db_safe_ioc_type(row.get("ioc_type", "unknown"))
     return {
         "ioc_id": public_ioc_id or database_id or "",
         "db_id": _ensure_db_id(database_id),
-        "ioc_type": row.get("ioc_type", "unknown"),
+        "ioc_type": ioc_type,
         "value": row.get("ioc_value", ""),
         "source": row.get("source_feed", "internal"),
         "severity": row.get("severity", "medium"),
@@ -302,7 +335,7 @@ def _ioc_live_to_row(row: dict[str, Any]) -> dict[str, Any]:
         "expiry": raw.get("expiry"),
         "active": row.get("is_active", True),
         "feed_ingest_id": raw.get("feed_ingest_id") or "",
-        "extra": _parse_extra(raw.get("extra")),
+        "extra": extra,
     }
 
 
@@ -887,7 +920,8 @@ class IOCStore:
                     existing["mitre_technique_id"] = mu.normalize_mitre(existing.get("mitre_technique_id"))
                 payload = _merge_record_update(existing, record)
                 existing["db_id"] = _ensure_db_id(existing.get("db_id"))
-                table.update(_ioc_row_to_live({**existing, **payload})).eq("id", existing["db_id"]).execute()
+                live_payload = _strip_primary_key_payload(_ioc_row_to_live({**existing, **payload}))
+                table.update(live_payload).eq("id", existing["db_id"]).execute()
             else:
                 table.insert(_ioc_row_to_live(row)).execute()
             return True
@@ -973,7 +1007,8 @@ class IOCStore:
 
                     for ioc_id, payload in rows_to_update:
                         try:
-                            table.update(payload).eq("id", ioc_id).execute()
+                            safe_payload = _strip_primary_key_payload(payload)
+                            table.update(safe_payload).eq("id", ioc_id).execute()
                         except Exception as exc:
                             logger.error("iocstore.bulk_upsert.update_error ioc_id=%s %s", ioc_id, exc)
                             updated -= 1

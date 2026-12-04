@@ -32,6 +32,21 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_DB_SAFE_IOC_TYPES = {"domain", "ip", "hash", "url", "email", "pattern"}
+
+
+def _db_safe_ioc_type(ioc_type: object) -> str:
+    raw = str(getattr(ioc_type, "value", ioc_type) or "").strip().lower()
+    if raw in {"mitre_technique", "mitre_tactic"}:
+        return "pattern"
+    if raw in {"ipv4", "ipv6"}:
+        return "ip"
+    if raw in {"sha256", "sha1", "md5"}:
+        return "hash"
+    if raw in _DB_SAFE_IOC_TYPES:
+        return raw
+    return "pattern"
+
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -326,7 +341,7 @@ def _parse_mitre_attack(
 
             # For attack-pattern (techniques) extract kill chain phases for tactic
             if obj_type == "attack-pattern":
-                ioc_type = IOCTypeEnum.MITRE_TECHNIQUE
+                engine_ioc_type = IOCTypeEnum.MITRE_TECHNIQUE
                 # kill_chain_phases entries often have 'phase_name'
                 tactics = [(phase.get("phase_name") or "").strip() for phase in (obj.get("kill_chain_phases") or []) if phase and (phase.get("kill_chain_name", "").lower().find("mitre") != -1)]
                 # normalize tactic: lower + hyphen (keep original canonical phrasing if already hyphenated)
@@ -345,6 +360,7 @@ def _parse_mitre_attack(
                     "mitre_technique_id": mitre_id,
                     "mitre_aliases": aliases,
                     "mitre_technique_ids": [mitre_id] + [mu.normalize_mitre(a) for a in aliases if mu.normalize_mitre(a)],
+                    "engine_ioc_type": "mitre_technique",
                 }
                 # build explicit list for record fields
                 mitre_ids_list = extra["mitre_technique_ids"]
@@ -352,7 +368,7 @@ def _parse_mitre_attack(
                 tags = ["mitre-attack", "technique"] + [t for t in tactics if t]
             else:
                 # x-mitre-tactic object
-                ioc_type = IOCTypeEnum.MITRE_TACTIC
+                engine_ioc_type = IOCTypeEnum.MITRE_TACTIC
                 tactic_candidate = obj.get("x_mitre_shortname") or name
                 t = (tactic_candidate or "").lower().strip()
                 tactic_str = t.replace(" ", "-") if t else None
@@ -361,6 +377,7 @@ def _parse_mitre_attack(
                     "mitre_technique_id": mitre_id,  # include canonical id even for tactic objects
                     "mitre_technique_ids": [mitre_id],
                     "mitre_aliases": [],
+                    "engine_ioc_type": "mitre_tactic",
                 }
                 mitre_ids_list = extra["mitre_technique_ids"]
                 severity = ThreatSeverityLevel.MEDIUM
@@ -377,7 +394,7 @@ def _parse_mitre_attack(
                 IOCRecord(
                     ioc_id=ioc_id,
                     db_id=str(uuid.uuid4()),
-                    ioc_type=ioc_type,
+                    ioc_type=_db_safe_ioc_type(engine_ioc_type),
                     value=value,
                     source=ThreatFeedSourceEnum.MITRE_ATTACK,
                     severity=severity,
@@ -385,7 +402,7 @@ def _parse_mitre_attack(
                     tags=tags,
                     description=description_raw[:1024],
                     org_id=org_id,
-                    mitre_technique_id=mitre_id if ioc_type == IOCTypeEnum.MITRE_TECHNIQUE else None,
+                    mitre_technique_id=mitre_id if engine_ioc_type == IOCTypeEnum.MITRE_TECHNIQUE else None,
                     mitre_tactic=tactic_str,
                     mitre_technique_ids=list(mitre_ids_list),
                     mitre_techniques=list(mitre_ids_list),

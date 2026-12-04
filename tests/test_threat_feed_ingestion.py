@@ -16,6 +16,7 @@ from app.services.threat_feed_ingestion import (
     ThreatFeedIngestionService,
     ThreatFeedSourceEnum,
     ThreatSeverityLevel,
+    _db_safe_ioc_type,
     _detect_ioc_type,
     _normalize_value,
     _parse_cisa_kev,
@@ -220,6 +221,18 @@ class TestParseMitreAttack:
             "x_mitre_permissions_required": [],
         }
 
+    def _tactic(self, mitre_id: str = "TA0002", name: str = "Execution") -> dict:
+        return {
+            "type": "x-mitre-tactic",
+            "id": f"x-mitre-tactic--{uuid.uuid4()}",
+            "name": name,
+            "description": "Adversary is trying to run malicious code.",
+            "revoked": False,
+            "x_mitre_deprecated": False,
+            "x_mitre_shortname": "execution",
+            "external_references": [{"source_name": "mitre-attack", "external_id": mitre_id}],
+        }
+
     def test_parses_attack_pattern(self):
         records, errors = _parse_mitre_attack(self._bundle([self._technique("T1059")]), "ingest-test", None)
         assert len(records) == 1
@@ -228,12 +241,32 @@ class TestParseMitreAttack:
         assert str(uuid.UUID(records[0].db_id or "")) == records[0].db_id
         rec = records[0]
         assert rec.value == "T1059"
-        assert rec.ioc_type == IOCTypeEnum.MITRE_TECHNIQUE
+        assert rec.ioc_type == "pattern"
+        assert rec.extra["engine_ioc_type"] == "mitre_technique"
         assert rec.source == ThreatFeedSourceEnum.MITRE_ATTACK
         assert rec.mitre_technique_id == "T1059"
+        assert rec.mitre_technique_ids == ["T1059"]
+        assert rec.mitre_techniques == ["T1059"]
+        assert rec.mitre_tactic == "execution"
         assert rec.active is True
         assert rec.feed_ingest_id == "ingest-test"
         assert "mitre-attack" in rec.tags
+
+    def test_parses_tactic_with_database_safe_type(self) -> None:
+        records, errors = _parse_mitre_attack(self._bundle([self._tactic()]), "ingest-test", None)
+
+        assert errors == []
+        assert len(records) == 1
+        rec = records[0]
+        assert rec.ioc_type == "pattern"
+        assert rec.extra["engine_ioc_type"] == "mitre_tactic"
+        assert rec.mitre_technique_ids == ["TA0002"]
+        assert rec.mitre_techniques == ["TA0002"]
+        assert rec.mitre_tactic == "execution"
+
+    def test_db_safe_ioc_type_maps_mitre_values_to_pattern(self) -> None:
+        assert _db_safe_ioc_type(IOCTypeEnum.MITRE_TECHNIQUE) == "pattern"
+        assert _db_safe_ioc_type(IOCTypeEnum.MITRE_TACTIC) == "pattern"
 
     def test_skips_revoked(self):
         records, _ = _parse_mitre_attack(self._bundle([self._technique("T0001", revoked=True)]), "ingest-test", None)

@@ -140,7 +140,7 @@ def load_builtin_patterns_from_db() -> int:
         try:
             policy_rows: list[dict[str, Any]] = client.select(
                 "policy_rules",
-                columns="id,target_match,severity,category",
+                columns="id,target_match,severity",
                 filters={"target_match": "not.is.null"},
             )
             policy_loaded = 0
