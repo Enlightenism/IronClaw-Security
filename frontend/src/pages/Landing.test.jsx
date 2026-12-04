@@ -715,11 +715,19 @@ describe("Landing", () => {
       name: "Platforms protected by IronClaw Security",
     });
     const protection = screen.getByText("Protection From:");
+    const platformTitle = screen.getByRole("heading", {
+      name: /Platforms Protected By Gen 1 IronClaw-Security/,
+    });
     expect(
-      layers.compareDocumentPosition(ticker) & Node.DOCUMENT_POSITION_FOLLOWING,
+      layers.compareDocumentPosition(protection) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      ticker.compareDocumentPosition(protection) &
+      protection.compareDocumentPosition(platformTitle) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      platformTitle.compareDocumentPosition(ticker) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(within(ticker).getAllByText("Claude Code").length).toBeGreaterThan(

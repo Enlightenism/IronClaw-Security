@@ -531,9 +531,7 @@ const Landing = () => {
             </div>
           </section>
 
-          <PlatformsTicker />
-
-          <section className="relative z-10 mx-auto max-w-6xl bg-transparent px-6 py-8">
+          <section className="relative z-10 mx-auto max-w-6xl bg-transparent px-6 py-20">
             <motion.div
               variants={fadeUp}
               initial="hidden"
@@ -579,7 +577,7 @@ const Landing = () => {
               initial="hidden"
               whileInView="show"
               viewport={{ once: true, margin: "-80px" }}
-              className="mb-10 text-center"
+              className="text-center"
             >
               <div className="mb-3 inline-block rounded-full border border-[#FFD700]/30 bg-[#C9A84C]/10 px-4 py-1 font-tech text-sm uppercase tracking-[0.3em] text-[#FFD700]">
                 Platform Coverage
@@ -589,6 +587,10 @@ const Landing = () => {
                 <span className="metal-gold-text">Gen 1 IronClaw-Security</span>
               </h2>
             </motion.div>
+
+            <div className="mb-10 mt-10">
+              <PlatformsTicker />
+            </div>
 
             <ul className="space-y-4">
               {PROTECTED_PLATFORMS.map((platform, index) => (
@@ -647,7 +649,7 @@ const Landing = () => {
 
           <PackageCarousel />
           <PlatformTokenCosts />
-          <section className="relative z-10 mx-auto max-w-4xl bg-transparent px-6 pb-24 pt-10 text-center">
+          <section className="relative z-10 mx-auto max-w-4xl bg-transparent px-6 py-20 text-center">
             <motion.div
               variants={fadeUp}
               initial="hidden"
