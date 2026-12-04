@@ -73,10 +73,15 @@ def _include_router_once(
         return
 
     existing = {_route_signature(route) for route in app.routes if isinstance(route, APIRoute)}
+    existing_route_ids = {id(route) for route in app.routes if isinstance(route, APIRoute)}
 
     app.include_router(router, **kwargs)
 
-    new_routes = [route for route in app.routes if isinstance(route, APIRoute) and _route_signature(route) not in existing]
+    duplicate_routes = [route for route in app.routes if isinstance(route, APIRoute) and id(route) not in existing_route_ids and _route_signature(route) in existing]
+    if duplicate_routes:
+        app.router.routes[:] = [route for route in app.router.routes if route not in duplicate_routes]
+
+    new_routes = [route for route in app.routes if isinstance(route, APIRoute) and id(route) not in existing_route_ids and _route_signature(route) not in existing]
 
     if not new_routes:
         _log.warning(

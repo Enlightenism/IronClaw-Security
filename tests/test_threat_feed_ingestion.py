@@ -148,6 +148,9 @@ class TestDetectIOCType:
     def test_md5(self):
         assert _detect_ioc_type("c" * 32) == IOCTypeEnum.MD5
 
+    def test_sha512(self):
+        assert _detect_ioc_type("d" * 128) == "hash_sha512"
+
     def test_cve(self):
         assert _detect_ioc_type("CVE-2021-44228") == IOCTypeEnum.CVE
 
@@ -241,7 +244,7 @@ class TestParseMitreAttack:
         assert str(uuid.UUID(records[0].db_id or "")) == records[0].db_id
         rec = records[0]
         assert rec.value == "T1059"
-        assert rec.ioc_type == "pattern"
+        assert rec.ioc_type == "other"
         assert rec.extra["engine_ioc_type"] == "mitre_technique"
         assert rec.source == ThreatFeedSourceEnum.MITRE_ATTACK
         assert rec.mitre_technique_id == "T1059"
@@ -258,15 +261,22 @@ class TestParseMitreAttack:
         assert errors == []
         assert len(records) == 1
         rec = records[0]
-        assert rec.ioc_type == "pattern"
+        assert rec.ioc_type == "other"
         assert rec.extra["engine_ioc_type"] == "mitre_tactic"
         assert rec.mitre_technique_ids == ["TA0002"]
         assert rec.mitre_techniques == ["TA0002"]
         assert rec.mitre_tactic == "execution"
 
-    def test_db_safe_ioc_type_maps_mitre_values_to_pattern(self) -> None:
-        assert _db_safe_ioc_type(IOCTypeEnum.MITRE_TECHNIQUE) == "pattern"
-        assert _db_safe_ioc_type(IOCTypeEnum.MITRE_TACTIC) == "pattern"
+    def test_db_safe_ioc_type_maps_mitre_values_to_other(self) -> None:
+        assert _db_safe_ioc_type(IOCTypeEnum.MITRE_TECHNIQUE) == "other"
+        assert _db_safe_ioc_type(IOCTypeEnum.MITRE_TACTIC) == "other"
+
+    def test_db_safe_ioc_type_maps_hashes_from_actual_value(self) -> None:
+        assert _db_safe_ioc_type("hash", "a" * 32) == "hash_md5"
+        assert _db_safe_ioc_type("hash", "b" * 40) == "hash_sha1"
+        assert _db_safe_ioc_type("hash", "c" * 64) == "hash_sha256"
+        assert _db_safe_ioc_type("hash", "d" * 128) == "hash_sha512"
+        assert _db_safe_ioc_type("hash", "invalid") == "other"
 
     def test_skips_revoked(self):
         records, _ = _parse_mitre_attack(self._bundle([self._technique("T0001", revoked=True)]), "ingest-test", None)
@@ -409,7 +419,7 @@ class TestParseCustomIocJson:
         assert str(uuid.UUID(records[0].db_id or "")) == records[0].db_id
         rec = records[0]
         assert rec.value == "198.51.100.99"
-        assert rec.ioc_type == IOCTypeEnum.IPV4
+        assert rec.ioc_type == "ip"
         assert rec.source == ThreatFeedSourceEnum.CUSTOM_IOC
         assert rec.severity == ThreatSeverityLevel.HIGH
         assert rec.feed_ingest_id == "ingest-test"
@@ -455,7 +465,7 @@ class TestParseCustomIocCsv:
         assert errors == []
         rec = records[0]
         assert rec.value == "198.51.100.1"
-        assert rec.ioc_type == IOCTypeEnum.IPV4
+        assert rec.ioc_type == "ip"
         assert rec.severity == ThreatSeverityLevel.HIGH
         assert "custom" in rec.tags
 

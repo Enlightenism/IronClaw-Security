@@ -32,20 +32,45 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_DB_SAFE_IOC_TYPES = {"domain", "ip", "hash", "url", "email", "pattern"}
 
-
-def _db_safe_ioc_type(ioc_type: object) -> str:
+def _db_safe_ioc_type(ioc_type: object, ioc_value: object | None = None) -> str:
     raw = str(getattr(ioc_type, "value", ioc_type) or "").strip().lower()
-    if raw in {"mitre_technique", "mitre_tactic"}:
-        return "pattern"
-    if raw in {"ipv4", "ipv6"}:
-        return "ip"
-    if raw in {"sha256", "sha1", "md5"}:
-        return "hash"
-    if raw in _DB_SAFE_IOC_TYPES:
-        return raw
-    return "pattern"
+    mapping = {
+        "mitre_technique": "other",
+        "mitre_tactic": "other",
+        "unknown": "other",
+        "pattern": "other",
+        "ipv4": "ip",
+        "ipv6": "ipv6",
+        "domain": "domain",
+        "url": "url",
+        "email": "email",
+        "cidr": "cidr",
+        "cve": "cve",
+        "filename": "filename",
+        "registry_key": "registry_key",
+        "user_agent": "user_agent",
+        "hash_md5": "hash_md5",
+        "hash_sha1": "hash_sha1",
+        "hash_sha256": "hash_sha256",
+        "hash_sha512": "hash_sha512",
+        "md5": "hash_md5",
+        "sha1": "hash_sha1",
+        "sha256": "hash_sha256",
+        "ip": "ip",
+    }
+    if raw == "hash":
+        value = str(ioc_value or "").strip().lower()
+        if re.fullmatch(r"[0-9a-f]{32}", value):
+            return "hash_md5"
+        if re.fullmatch(r"[0-9a-f]{40}", value):
+            return "hash_sha1"
+        if re.fullmatch(r"[0-9a-f]{64}", value):
+            return "hash_sha256"
+        if re.fullmatch(r"[0-9a-f]{128}", value):
+            return "hash_sha512"
+        return "other"
+    return mapping.get(raw, "other")
 
 
 # ---------------------------------------------------------------------------
@@ -221,6 +246,7 @@ def _sha256_hex(data: str) -> str:
 _RE_SHA256 = re.compile(r"^[a-fA-F0-9]{64}$")
 _RE_SHA1 = re.compile(r"^[a-fA-F0-9]{40}$")
 _RE_MD5 = re.compile(r"^[a-fA-F0-9]{32}$")
+_RE_SHA512 = re.compile(r"^[a-fA-F0-9]{128}$")
 _RE_CVE = re.compile(r"^CVE-\d{4}-\d{4,}$", re.IGNORECASE)
 _RE_MITRE_TECHNIQUE = re.compile(r"^T\d{4}(?:\.\d{3})?$", re.IGNORECASE)
 _RE_MITRE_TACTIC = re.compile(
@@ -238,6 +264,8 @@ def _detect_ioc_type(value: str) -> str:
         return IOCTypeEnum.CVE
     if _RE_MITRE_TECHNIQUE.match(v):
         return IOCTypeEnum.MITRE_TECHNIQUE
+    if _RE_SHA512.match(v):
+        return "hash_sha512"
     if _RE_SHA256.match(v):
         return IOCTypeEnum.SHA256
     if _RE_SHA1.match(v):
@@ -260,12 +288,15 @@ def _detect_ioc_type(value: str) -> str:
 
 def _normalize_value(value: str, ioc_type: str) -> str:
     v = value.strip()
-    if ioc_type in (IOCTypeEnum.DOMAIN,):
+    normalized_type = str(getattr(ioc_type, "value", ioc_type) or "").strip().lower()
+    if normalized_type in {"domain"}:
         return v.lower()
-    if ioc_type in (IOCTypeEnum.SHA256, IOCTypeEnum.SHA1, IOCTypeEnum.MD5):
+    if normalized_type in {"hash_md5", "hash_sha1", "hash_sha256", "hash_sha512", "md5", "sha1", "sha256"}:
         return v.lower()
-    if ioc_type in (IOCTypeEnum.CVE, IOCTypeEnum.MITRE_TECHNIQUE):
+    if normalized_type in {"cve", "mitre_technique"}:
         return v.upper()
+    if normalized_type in {"url"}:
+        return v
     return v
 
 
@@ -611,11 +642,9 @@ def _custom_ioc_entry_to_record(
     if not entry.value:
         return None
 
-    ioc_type = entry.ioc_type or _detect_ioc_type(entry.value)
-    try:
-        ioc_type = IOCTypeEnum(ioc_type)
-    except ValueError:
-        ioc_type = IOCTypeEnum.UNKNOWN
+    raw_ioc_type = entry.ioc_type or _detect_ioc_type(entry.value)
+    raw_ioc_type = str(getattr(raw_ioc_type, "value", raw_ioc_type) or "").strip().lower()
+    ioc_type = _db_safe_ioc_type(raw_ioc_type, entry.value)
 
     value = _normalize_value(entry.value, ioc_type)
     scope = org_id if org_id is not None else "global"
@@ -633,6 +662,8 @@ def _custom_ioc_entry_to_record(
             tags.append("mitre-attack")
 
     extra = dict(entry.extra)
+    if raw_ioc_type in {"mitre_technique", "mitre_tactic"}:
+        extra.setdefault("engine_ioc_type", raw_ioc_type)
     if mitre_norm:
         extra.setdefault("mitre_technique_id", mitre_norm)
         extra.setdefault("mitre_technique_ids", [mitre_norm])

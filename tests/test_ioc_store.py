@@ -26,6 +26,9 @@ from app.services.ioc_store import (
     InMemoryIOCStoreBackend,
     IOCStore,
     IOCStoreConfigurationError,
+    _db_safe_confidence,
+    _db_safe_severity,
+    _detect_ioc_type,
     _ingest_log_row_id,
     _ingest_result_to_live_row,
     _ingest_result_to_row,
@@ -46,6 +49,7 @@ from app.services.threat_feed_ingestion import (
     FeedIngestResult,
     IOCFilterRequest,
     IOCRecord,
+    _db_safe_ioc_type,
     _utcnow_iso,
 )
 
@@ -72,6 +76,8 @@ def _make_record(
     description: str = "test ioc",
     org_id: str | None = "org-test",
     mitre_technique_id: str | None = None,
+    mitre_technique_ids: list[str] | None = None,
+    mitre_techniques: list[str] | None = None,
     mitre_tactic: str | None = None,
     cve_id: str | None = None,
     first_seen: str = _NOW,
@@ -93,6 +99,8 @@ def _make_record(
         description=description,
         org_id=org_id,
         mitre_technique_id=mitre_technique_id,
+        mitre_technique_ids=mitre_technique_ids or [],
+        mitre_techniques=mitre_techniques or [],
         mitre_tactic=mitre_tactic,
         cve_id=cve_id,
         first_seen=first_seen,
@@ -268,7 +276,7 @@ class TestHelpers:
 
         row = _record_to_row(record)
 
-        assert row["ioc_type"] == "pattern"
+        assert row["ioc_type"] == "other"
         assert row["extra"]["engine_ioc_type"] == "mitre_technique"
 
     def test_record_to_row_normalizes_mitre_tactic_type(self) -> None:
@@ -280,13 +288,56 @@ class TestHelpers:
 
         row = _record_to_row(record)
 
-        assert row["ioc_type"] == "pattern"
+        assert row["ioc_type"] == "other"
         assert row["extra"]["engine_ioc_type"] == "mitre_tactic"
 
     def test_strip_primary_key_payload_removes_id_and_db_id(self) -> None:
         payload = _strip_primary_key_payload({"id": _DB_ID_1, "db_id": _DB_ID_1, "ioc_type": "pattern", "confidence": 0.9})
 
-        assert payload == {"ioc_type": "pattern", "confidence": 0.9}
+        assert payload == {"ioc_type": "other", "confidence": 90.0}
+
+    def test_detect_ioc_type_maps_hash_lengths(self) -> None:
+        assert _detect_ioc_type("a" * 32) == "hash_md5"
+        assert _detect_ioc_type("b" * 40) == "hash_sha1"
+        assert _detect_ioc_type("c" * 64) == "hash_sha256"
+        assert _detect_ioc_type("d" * 128) == "hash_sha512"
+        assert _detect_ioc_type("not-a-hash") == "other"
+
+    def test_db_safe_ioc_type_maps_invalid_values_to_other(self) -> None:
+        assert _db_safe_ioc_type("hash", "a" * 32) == "hash_md5"
+        assert _db_safe_ioc_type("hash", "b" * 40) == "hash_sha1"
+        assert _db_safe_ioc_type("hash", "c" * 64) == "hash_sha256"
+        assert _db_safe_ioc_type("hash", "d" * 128) == "hash_sha512"
+        assert _db_safe_ioc_type("hash", "invalid") == "other"
+        for invalid in ("unknown", "pattern", "mitre_technique", "mitre_tactic"):
+            assert _db_safe_ioc_type(invalid) == "other"
+
+    def test_confidence_normalization(self) -> None:
+        assert _db_safe_confidence(0.8) == 80.0
+        assert _db_safe_confidence(80) == 80.0
+        assert _db_safe_confidence("invalid") == 50.0
+
+    def test_severity_normalization(self) -> None:
+        assert _db_safe_severity("warning") == "medium"
+        assert _db_safe_severity("critical") == "critical"
+
+    def test_mitre_raw_context_preserves_engine_type_and_metadata(self) -> None:
+        record = _make_record(
+            ioc_type=IOCTypeEnum.MITRE_TECHNIQUE,
+            mitre_technique_id="T1059",
+            mitre_technique_ids=["T1059"],
+            mitre_techniques=["T1059"],
+            mitre_tactic="execution",
+            extra={"description_extra": "preserved"},
+        )
+        live = _ioc_row_to_live(_record_to_row(record))
+        assert live["ioc_type"] == "other"
+        assert live["raw_context"]["engine_ioc_type"] == "mitre_technique"
+        assert live["raw_context"]["mitre_technique_id"] == "T1059"
+        assert live["raw_context"]["mitre_technique_ids"] == ["T1059"]
+        assert live["raw_context"]["mitre_techniques"] == ["T1059"]
+        assert live["raw_context"]["mitre_tactic"] == "execution"
+        assert live["raw_context"]["description_extra"] == "preserved"
 
     def test_live_insert_payload_uses_db_id_and_public_ioc_id(self) -> None:
         record = _make_record()
@@ -719,7 +770,7 @@ class TestUpsertIoc:
 
         assert result is True
         payload: dict[str, Any] = builder.update.call_args[0][0]
-        assert payload["confidence"] == 0.9
+        assert payload["confidence"] == 90.0
         assert "id" not in payload
         assert "db_id" not in payload
         assert payload["raw_context"]["public_ioc_id"] == "ioc-aaaa0000bbbb1111"
@@ -842,12 +893,30 @@ class TestBulkUpsert:
         assert inserted == 0
         assert updated == 1
         update_payload = builder.update.call_args[0][0]
-        assert update_payload["confidence"] == 0.95
+        assert update_payload["confidence"] == 95.0
         assert "existing-tag" in update_payload["tags"]
         assert "new-tag" in update_payload["tags"]
         assert "id" not in update_payload
         assert "db_id" not in update_payload
         assert update_payload["raw_context"]["public_ioc_id"] == "ioc-0001"
+        valid_columns = {
+            "id",
+            "ioc_type",
+            "ioc_value",
+            "source_feed",
+            "feed_format",
+            "confidence",
+            "severity",
+            "tags",
+            "raw_context",
+            "first_seen_feed",
+            "last_seen_feed",
+            "last_synced_at",
+            "is_active",
+            "created_at",
+            "updated_at",
+        }
+        assert set(update_payload).issubset(valid_columns)
         builder.eq.assert_called_with("id", _DB_ID_1)
 
     def test_bulk_upsert_overwrite_replaces_row(self, mock_client: MagicMock) -> None:
@@ -867,7 +936,7 @@ class TestBulkUpsert:
             IOCStore().bulk_upsert([r], overwrite=True)
 
         update_payload = builder.update.call_args[0][0]
-        assert update_payload["confidence"] == 0.1
+        assert update_payload["confidence"] == 10.0
         assert update_payload["tags"] == ["replacement"]
 
     def test_bulk_upsert_update_error_increments_skipped(self, mock_client: MagicMock) -> None:

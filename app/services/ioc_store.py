@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import json
 import logging
 import os
+import re
 import threading
 from typing import Any, Protocol
 import uuid
@@ -27,6 +28,24 @@ STORE_LOCK = threading.Lock()
 
 IOCSTOREBACKEND: IOCStoreBackend | None = None
 IOCSTORE: IOCStore | None = None
+
+_SUPABASE_IOC_COLUMNS = {
+    "id",
+    "ioc_type",
+    "ioc_value",
+    "source_feed",
+    "feed_format",
+    "confidence",
+    "severity",
+    "tags",
+    "raw_context",
+    "first_seen_feed",
+    "last_seen_feed",
+    "last_synced_at",
+    "is_active",
+    "created_at",
+    "updated_at",
+}
 
 
 def _get_client():
@@ -55,10 +74,82 @@ def _ensure_db_id(value: Any) -> str:
 
 
 def _strip_primary_key_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    sanitized = dict(payload)
-    sanitized.pop("id", None)
-    sanitized.pop("db_id", None)
+    sanitized = {key: value for key, value in payload.items() if key in _SUPABASE_IOC_COLUMNS and key not in {"id", "db_id"}}
+    if "ioc_type" in sanitized:
+        ioc_value = sanitized.get("ioc_value")
+        sanitized["ioc_type"] = _db_safe_ioc_type(sanitized["ioc_type"], ioc_value)
+    if "ioc_value" in sanitized:
+        sanitized["ioc_value"] = _normalize_value(
+            str(sanitized["ioc_value"] or ""),
+            sanitized.get("ioc_type", "other"),
+        )
+    if "confidence" in sanitized:
+        sanitized["confidence"] = _db_safe_confidence(sanitized["confidence"])
+    if "severity" in sanitized:
+        sanitized["severity"] = _db_safe_severity(sanitized["severity"])
+    if "source_feed" in sanitized:
+        sanitized["source_feed"] = _db_safe_source_feed(sanitized["source_feed"])
+    if "tags" in sanitized:
+        sanitized["tags"] = _normalize_tags(sanitized["tags"])
+    if "raw_context" in sanitized:
+        raw_context = sanitized["raw_context"]
+        sanitized["raw_context"] = _parse_extra(raw_context)
     return sanitized
+
+
+def _db_safe_confidence(value: object) -> float:
+    try:
+        confidence = float(value)
+    except (TypeError, ValueError):
+        return 50.0
+    if 0.0 <= confidence <= 1.0:
+        confidence *= 100.0
+    if not 0.0 <= confidence <= 100.0:
+        return 50.0
+    return max(0.0, min(100.0, confidence))
+
+
+def _db_safe_severity(value: object) -> str:
+    raw = str(getattr(value, "value", value) or "").strip().lower()
+    if raw in {"info", "low", "medium", "high", "critical"}:
+        return raw
+    return "medium"
+
+
+def _db_safe_source_feed(value: object) -> str:
+    source = str(value or "").strip()
+    return source or "internal"
+
+
+def _normalize_tags(value: object) -> list[str]:
+    tags: list[str] = []
+    if isinstance(value, (list, tuple, set)):
+        candidates = value
+    elif isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+            candidates = parsed if isinstance(parsed, list) else value.split(",")
+        except Exception:
+            candidates = value.split(",")
+    else:
+        candidates = []
+    for candidate in candidates:
+        tag = str(candidate).strip() if candidate is not None else ""
+        if tag and tag not in tags:
+            tags.append(tag)
+    return tags
+
+
+def _json_safe(value: Any) -> Any:
+    try:
+        json.dumps(value)
+        return value
+    except (TypeError, ValueError, OverflowError):
+        if isinstance(value, dict):
+            return {str(key): _json_safe(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple, set)):
+            return [_json_safe(item) for item in value]
+        return str(value)
 
 
 def _normalize_record_extra(record: IOCRecord) -> dict[str, Any]:
@@ -66,13 +157,28 @@ def _normalize_record_extra(record: IOCRecord) -> dict[str, Any]:
     raw_ioc_type = str(_record_attr(record, "ioc_type", "ioctype", default="") or "").strip().lower()
     if raw_ioc_type in {"mitre_technique", "mitre_tactic"}:
         extra.setdefault("engine_ioc_type", raw_ioc_type)
-    return extra
+    mitre_technique_id = mu.normalize_mitre(_record_attr(record, "mitre_technique_id", "mitretechniqueid"))
+    if mitre_technique_id:
+        extra.setdefault("mitre_technique_id", mitre_technique_id)
+    mitre_technique_ids = _record_attr(record, "mitre_technique_ids", "mitretechniqueids", default=[])
+    if mitre_technique_ids:
+        extra.setdefault("mitre_technique_ids", list(mitre_technique_ids))
+    mitre_techniques = _record_attr(record, "mitre_techniques", "mitretechniques", default=[])
+    if mitre_techniques:
+        extra.setdefault("mitre_techniques", list(mitre_techniques))
+    mitre_tactic = _record_attr(record, "mitre_tactic", "mitretactic")
+    if mitre_tactic:
+        extra.setdefault("mitre_tactic", mitre_tactic)
+    cve_id = _record_attr(record, "cve_id", "cveid")
+    if cve_id:
+        extra.setdefault("cve_id", str(cve_id))
+    return _json_safe(extra)
 
 
 def _detect_ioc_type(value: str) -> str:
     lowered = (value or "").strip().lower()
     if not lowered:
-        return "unknown"
+        return "other"
     if lowered.startswith(("http://", "https://")):
         return "url"
     if ":" in lowered and "/" in lowered:
@@ -81,15 +187,26 @@ def _detect_ioc_type(value: str) -> str:
         return "ip"
     if "." in lowered and " " not in lowered and "/" not in lowered:
         return "domain"
-    if len(lowered) in (32, 40, 64) and all(ch in "0123456789abcdef" for ch in lowered):
-        return "hash"
-    return "unknown"
+    if re.fullmatch(r"[0-9a-f]{32}", lowered):
+        return "hash_md5"
+    if re.fullmatch(r"[0-9a-f]{40}", lowered):
+        return "hash_sha1"
+    if re.fullmatch(r"[0-9a-f]{64}", lowered):
+        return "hash_sha256"
+    if re.fullmatch(r"[0-9a-f]{128}", lowered):
+        return "hash_sha512"
+    return "other"
 
 
 def _normalize_value(value: str, ioc_type: str) -> str:
     normalized = (value or "").strip()
-    if ioc_type in {"domain", "url", "hash", "cve", "mitre"}:
+    normalized_type = str(getattr(ioc_type, "value", ioc_type) or "").strip().lower()
+    if normalized_type in {"domain", "url"}:
         return normalized.lower()
+    if normalized_type in {"hash_md5", "hash_sha1", "hash_sha256", "hash_sha512"}:
+        return normalized.lower()
+    if normalized_type == "cve":
+        return normalized.upper()
     return normalized
 
 
@@ -118,18 +235,21 @@ def _record_to_row(record: IOCRecord) -> dict[str, Any]:
     ioc_id = _record_attr(record, "ioc_id", "iocid", default="")
     extra = _normalize_record_extra(record)
     raw_ioc_type = _record_attr(record, "ioc_type", "ioctype", default="unknown")
+    ioc_value = str(_record_attr(record, "value", default="") or "")
     return {
         "ioc_id": ioc_id,
         "db_id": _ensure_db_id(_record_attr(record, "db_id", "dbid")),
-        "ioc_type": _db_safe_ioc_type(raw_ioc_type),
+        "ioc_type": _db_safe_ioc_type(raw_ioc_type, ioc_value),
         "value": _record_attr(record, "value", default=""),
-        "source": _record_attr(record, "source", default="internal"),
-        "severity": _record_attr(record, "severity", default="medium"),
+        "source": _db_safe_source_feed(_record_attr(record, "source", default="internal")),
+        "severity": _db_safe_severity(_record_attr(record, "severity", default="medium")),
         "confidence": float(_record_attr(record, "confidence", default=0.0) or 0.0),
-        "tags": list(_record_attr(record, "tags", default=[]) or []),
+        "tags": _normalize_tags(_record_attr(record, "tags", default=[])),
         "description": _record_attr(record, "description", default="") or "",
         "org_id": _record_attr(record, "org_id", "orgid"),
         "mitre_technique_id": mitre_norm,
+        "mitre_technique_ids": list(_record_attr(record, "mitre_technique_ids", "mitretechniqueids", default=[]) or []),
+        "mitre_techniques": list(_record_attr(record, "mitre_techniques", "mitretechniques", default=[]) or []),
         "mitre_tactic": _record_attr(record, "mitre_tactic", "mitretactic"),
         "cve_id": _record_attr(record, "cve_id", "cveid"),
         "first_seen": _record_attr(record, "first_seen", "firstseen", default=_utcnow_iso()),
@@ -142,27 +262,17 @@ def _record_to_row(record: IOCRecord) -> dict[str, Any]:
 
 
 def _parse_tags(raw: Any) -> list[str]:
-    if isinstance(raw, list):
-        return [str(item) for item in raw]
-    if isinstance(raw, str):
-        try:
-            parsed = json.loads(raw)
-            if isinstance(parsed, list):
-                return [str(item) for item in parsed]
-        except Exception:
-            pass
-        return [item.strip() for item in raw.split(",") if item.strip()]
-    return []
+    return _normalize_tags(raw)
 
 
 def _parse_extra(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict):
-        return raw
+        return _json_safe(raw)
     if isinstance(raw, str):
         try:
             parsed = json.loads(raw)
             if isinstance(parsed, dict):
-                return parsed
+                return _json_safe(parsed)
         except Exception:
             return {}
     return {}
@@ -172,7 +282,7 @@ def _row_to_record(row: dict[str, Any]) -> IOCRecord:
     tags = _parse_tags(row.get("tags"))
     extra = _parse_extra(row.get("extra"))
     engine_ioc_type = str(extra.get("engine_ioc_type") or "").strip().lower()
-    ioc_type = engine_ioc_type if engine_ioc_type in {"mitre_technique", "mitre_tactic"} else _db_safe_ioc_type(row.get("ioc_type", "unknown"))
+    ioc_type = engine_ioc_type if engine_ioc_type in {"mitre_technique", "mitre_tactic"} else _db_safe_ioc_type(row.get("ioc_type", "unknown"), row.get("value", ""))
     return IOCRecord(
         ioc_id=row.get("ioc_id", ""),
         db_id=_ensure_db_id(row.get("db_id")),
@@ -185,6 +295,8 @@ def _row_to_record(row: dict[str, Any]) -> IOCRecord:
         description=row.get("description", "") or "",
         org_id=row.get("org_id"),
         mitre_technique_id=row.get("mitre_technique_id"),
+        mitre_technique_ids=list(row.get("mitre_technique_ids") or []),
+        mitre_techniques=list(row.get("mitre_techniques") or []),
         mitre_tactic=row.get("mitre_tactic"),
         cve_id=row.get("cve_id"),
         first_seen=row.get("first_seen") or _utcnow_iso(),
@@ -219,7 +331,7 @@ def _merge_record_update(existing: dict[str, Any], record: IOCRecord) -> dict[st
     is preserved and normalized. Incoming fields override or augment existing
     values where appropriate.
     """
-    merged_tags = sorted(set(_parse_tags(existing.get("tags"))) | set(_record_attr(record, "tags", default=[]) or []))
+    merged_tags = _normalize_tags([*_parse_tags(existing.get("tags")), *_normalize_tags(_record_attr(record, "tags", default=[]))])
     merged_extra = {**_parse_extra(existing.get("extra")), **_normalize_record_extra(record)}
     incoming_description = _record_attr(record, "description", default="") or ""
 
@@ -229,9 +341,44 @@ def _merge_record_update(existing: dict[str, Any], record: IOCRecord) -> dict[st
     existing_mitre = mu.normalize_mitre(existing.get("mitre_technique_id")) if existing.get("mitre_technique_id") is not None else None
     final_mitre = incoming_mitre or existing_mitre
 
+    incoming_severity = _db_safe_severity(_record_attr(record, "severity", default=existing.get("severity", "medium")))
+    incoming_confidence = float(_record_attr(record, "confidence", default=0.0) or 0.0)
+    existing_confidence = float(existing.get("confidence", 0.0) or 0.0)
+    if existing_confidence > 1.0:
+        existing_confidence /= 100.0
+    if incoming_confidence > 1.0:
+        incoming_confidence /= 100.0
+    merged_confidence = max(existing_confidence, incoming_confidence)
+
+    incoming_raw_ioc_type = _record_attr(record, "ioc_type", "ioctype", default=existing.get("ioc_type", "unknown"))
+    incoming_value = str(_record_attr(record, "value", default=existing.get("value", "")) or "")
+    merged_ioc_type = _db_safe_ioc_type(incoming_raw_ioc_type, incoming_value)
+
+    incoming_mitre_ids = _record_attr(record, "mitre_technique_ids", "mitretechniqueids", default=[])
+    existing_mitre_ids = existing.get("mitre_technique_ids", [])
+    normalized_mitre_ids = []
+    for raw_id in [*(incoming_mitre_ids or []), *(existing_mitre_ids or [])]:
+        normalized = mu.normalize_mitre(raw_id)
+        if normalized and normalized not in normalized_mitre_ids:
+            normalized_mitre_ids.append(normalized)
+    incoming_mitre_tactic = _record_attr(record, "mitre_tactic", "mitretactic")
+    final_mitre_tactic = incoming_mitre_tactic or existing.get("mitre_tactic")
+    incoming_cve = _record_attr(record, "cve_id", "cveid")
+    final_cve = incoming_cve or existing.get("cve_id")
+    if final_mitre:
+        merged_extra.setdefault("mitre_technique_id", final_mitre)
+    if normalized_mitre_ids:
+        merged_extra.setdefault("mitre_technique_ids", normalized_mitre_ids)
+        merged_extra.setdefault("mitre_techniques", normalized_mitre_ids)
+    if final_mitre_tactic:
+        merged_extra.setdefault("mitre_tactic", final_mitre_tactic)
+    if final_cve:
+        merged_extra.setdefault("cve_id", str(final_cve))
+
     return {
-        "severity": _record_attr(record, "severity", default=existing.get("severity", "medium")),
-        "confidence": max(float(existing.get("confidence", 0.0) or 0.0), float(_record_attr(record, "confidence", default=0.0) or 0.0)),
+        "ioc_type": merged_ioc_type,
+        "severity": incoming_severity,
+        "confidence": merged_confidence,
         "tags": merged_tags,
         "description": incoming_description or existing.get("description", "") or "",
         "last_seen": _record_attr(record, "last_seen", "lastseen", default=_utcnow_iso()),
@@ -240,6 +387,9 @@ def _merge_record_update(existing: dict[str, Any], record: IOCRecord) -> dict[st
         "feed_ingest_id": _record_attr(record, "feed_ingest_id", "feedingestid", default=existing.get("feed_ingest_id", "")),
         "extra": merged_extra,
         "mitre_technique_id": final_mitre,
+        "mitre_technique_ids": normalized_mitre_ids,
+        "mitre_techniques": normalized_mitre_ids,
+        "mitre_tactic": final_mitre_tactic,
     }
 
 
@@ -252,16 +402,19 @@ def _overwrite_record_update(record: IOCRecord) -> dict[str, Any]:
     mitre_norm = mu.normalize_mitre(mitre_raw)
     extra = _normalize_record_extra(record)
     raw_ioc_type = _record_attr(record, "ioc_type", "ioctype", default="unknown")
+    ioc_value = str(_record_attr(record, "value", default="") or "")
     return {
-        "ioc_type": _db_safe_ioc_type(raw_ioc_type),
+        "ioc_type": _db_safe_ioc_type(raw_ioc_type, ioc_value),
         "value": _record_attr(record, "value", default=""),
-        "source": _record_attr(record, "source", default="internal"),
-        "severity": _record_attr(record, "severity", default="medium"),
+        "source": _db_safe_source_feed(_record_attr(record, "source", default="internal")),
+        "severity": _db_safe_severity(_record_attr(record, "severity", default="medium")),
         "confidence": float(_record_attr(record, "confidence", default=0.0) or 0.0),
-        "tags": list(_record_attr(record, "tags", default=[]) or []),
+        "tags": _normalize_tags(_record_attr(record, "tags", default=[])),
         "description": _record_attr(record, "description", default="") or "",
         "org_id": _record_attr(record, "org_id", "orgid"),
         "mitre_technique_id": mitre_norm,
+        "mitre_technique_ids": list(_record_attr(record, "mitre_technique_ids", "mitretechniqueids", default=[]) or []),
+        "mitre_techniques": list(_record_attr(record, "mitre_techniques", "mitretechniques", default=[]) or []),
         "mitre_tactic": _record_attr(record, "mitre_tactic", "mitretactic"),
         "cve_id": _record_attr(record, "cve_id", "cveid"),
         "last_seen": _record_attr(record, "last_seen", "lastseen", default=_utcnow_iso()),
@@ -277,7 +430,10 @@ _RAW_CONTEXT_FIELDS = (
     "description",
     "org_id",
     "mitre_technique_id",
+    "mitre_technique_ids",
+    "mitre_techniques",
     "mitre_tactic",
+    "engine_ioc_type",
     "cve_id",
     "expiry",
     "feed_ingest_id",
@@ -290,18 +446,59 @@ def _ioc_row_to_live(row: dict[str, Any]) -> dict[str, Any]:
     public_ioc_id = row.get("ioc_id", "") or ""
     db_id = _ensure_db_id(row.get("db_id"))
     raw_ioc_type = str(row.get("ioc_type", "unknown") or "unknown").strip().lower()
-    extra = dict(row.get("extra") or {})
+    ioc_value = str(row.get("value", "") or "")
+    extra = _parse_extra(row.get("extra"))
     if raw_ioc_type in {"mitre_technique", "mitre_tactic"}:
         extra.setdefault("engine_ioc_type", raw_ioc_type)
+    mitre_technique_id = mu.normalize_mitre(row.get("mitre_technique_id"))
+    mitre_technique_ids = []
+    for raw_id in row.get("mitre_technique_ids", []) or []:
+        normalized = mu.normalize_mitre(raw_id)
+        if normalized and normalized not in mitre_technique_ids:
+            mitre_technique_ids.append(normalized)
+    mitre_techniques = []
+    for technique in row.get("mitre_techniques", []) or []:
+        if isinstance(technique, str) and technique.strip():
+            technique = technique.strip()
+            if technique not in mitre_techniques:
+                mitre_techniques.append(technique)
+    if mitre_technique_id:
+        extra.setdefault("mitre_technique_id", mitre_technique_id)
+        extra.setdefault("mitre_technique_ids", mitre_technique_ids or [mitre_technique_id])
+    if mitre_techniques:
+        extra.setdefault("mitre_techniques", mitre_techniques)
+    mitre_tactic = str(row.get("mitre_tactic") or "").strip() or None
+    if mitre_tactic:
+        extra.setdefault("mitre_tactic", mitre_tactic)
+    cve_id = str(row.get("cve_id") or "").strip() or None
+    if cve_id:
+        extra.setdefault("cve_id", cve_id)
+    org_id = row.get("org_id")
+    raw_context = _json_safe(
+        {
+            **extra,
+            "public_ioc_id": public_ioc_id,
+            "description": str(row.get("description", "") or ""),
+            "org_id": org_id,
+            "mitre_technique_id": mitre_technique_id,
+            "mitre_technique_ids": mitre_technique_ids,
+            "mitre_techniques": mitre_techniques,
+            "mitre_tactic": mitre_tactic,
+            "cve_id": cve_id,
+            "expiry": row.get("expiry"),
+            "feed_ingest_id": str(row.get("feed_ingest_id") or ""),
+            "extra": extra,
+        }
+    )
     return {
         "id": db_id,
-        "ioc_type": _db_safe_ioc_type(raw_ioc_type),
-        "ioc_value": row.get("value", ""),
-        "source_feed": row.get("source", "internal"),
-        "severity": row.get("severity", "medium"),
-        "confidence": float(row.get("confidence", 0.0) or 0.0),
-        "tags": _parse_tags(row.get("tags")),
-        "raw_context": {field: public_ioc_id if field == "public_ioc_id" else (extra if field == "extra" else row.get(field)) for field in _RAW_CONTEXT_FIELDS},
+        "ioc_type": _db_safe_ioc_type(raw_ioc_type, ioc_value),
+        "ioc_value": _normalize_value(ioc_value, _db_safe_ioc_type(raw_ioc_type, ioc_value)),
+        "source_feed": _db_safe_source_feed(row.get("source")),
+        "severity": _db_safe_severity(row.get("severity")),
+        "confidence": _db_safe_confidence(row.get("confidence")),
+        "tags": _normalize_tags(row.get("tags")),
+        "raw_context": raw_context,
         "first_seen_feed": row.get("first_seen") or _utcnow_iso(),
         "last_seen_feed": row.get("last_seen") or _utcnow_iso(),
         "last_synced_at": _utcnow_iso(),
@@ -314,22 +511,50 @@ def _ioc_live_to_row(row: dict[str, Any]) -> dict[str, Any]:
     database_id = row.get("id")
     public_ioc_id = raw.get("public_ioc_id")
     extra = _parse_extra(raw.get("extra"))
-    engine_ioc_type = str(extra.get("engine_ioc_type") or "").strip().lower()
-    ioc_type = engine_ioc_type if engine_ioc_type in {"mitre_technique", "mitre_tactic"} else _db_safe_ioc_type(row.get("ioc_type", "unknown"))
+    if not extra:
+        extra = {key: value for key, value in raw.items() if key not in _RAW_CONTEXT_FIELDS}
+    engine_ioc_type = str(raw.get("engine_ioc_type") or extra.get("engine_ioc_type") or "").strip().lower()
+    if engine_ioc_type:
+        extra.setdefault("engine_ioc_type", engine_ioc_type)
+    ioc_type = engine_ioc_type if engine_ioc_type in {"mitre_technique", "mitre_tactic"} else _db_safe_ioc_type(row.get("ioc_type", "unknown"), row.get("ioc_value", ""))
+    mitre_technique_id = raw.get("mitre_technique_id") or extra.get("mitre_technique_id")
+    mitre_technique_ids = raw.get("mitre_technique_ids") or extra.get("mitre_technique_ids") or []
+    mitre_techniques = raw.get("mitre_techniques") or extra.get("mitre_techniques") or []
+    mitre_tactic = raw.get("mitre_tactic") or extra.get("mitre_tactic")
+    cve_id = raw.get("cve_id") or extra.get("cve_id")
+    org_id = raw.get("org_id") or extra.get("org_id")
+    if mitre_technique_id:
+        extra.setdefault("mitre_technique_id", mitre_technique_id)
+    if mitre_technique_ids:
+        extra.setdefault("mitre_technique_ids", mitre_technique_ids)
+    if mitre_techniques:
+        extra.setdefault("mitre_techniques", mitre_techniques)
+    if mitre_tactic:
+        extra.setdefault("mitre_tactic", mitre_tactic)
+    if cve_id:
+        extra.setdefault("cve_id", cve_id)
+    try:
+        internal_confidence = float(row.get("confidence", 50.0) or 50.0)
+    except (TypeError, ValueError):
+        internal_confidence = 0.5
+    if internal_confidence > 1.0:
+        internal_confidence /= 100.0
     return {
         "ioc_id": public_ioc_id or database_id or "",
         "db_id": _ensure_db_id(database_id),
         "ioc_type": ioc_type,
-        "value": row.get("ioc_value", ""),
-        "source": row.get("source_feed", "internal"),
-        "severity": row.get("severity", "medium"),
-        "confidence": row.get("confidence", 0.0),
-        "tags": _parse_tags(row.get("tags")),
+        "value": str(row.get("ioc_value", "") or ""),
+        "source": _db_safe_source_feed(row.get("source_feed")),
+        "severity": _db_safe_severity(row.get("severity")),
+        "confidence": internal_confidence,
+        "tags": _normalize_tags(row.get("tags")),
         "description": raw.get("description") or "",
-        "org_id": raw.get("org_id"),
-        "mitre_technique_id": raw.get("mitre_technique_id"),
-        "mitre_tactic": raw.get("mitre_tactic"),
-        "cve_id": raw.get("cve_id"),
+        "org_id": org_id,
+        "mitre_technique_id": mu.normalize_mitre(mitre_technique_id),
+        "mitre_technique_ids": list(mitre_technique_ids) if isinstance(mitre_technique_ids, list) else [],
+        "mitre_techniques": list(mitre_techniques) if isinstance(mitre_techniques, list) else [],
+        "mitre_tactic": mitre_tactic,
+        "cve_id": cve_id,
         "first_seen": row.get("first_seen_feed"),
         "last_seen": row.get("last_seen_feed"),
         "expiry": raw.get("expiry"),
