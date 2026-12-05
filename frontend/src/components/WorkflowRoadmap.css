@@ -65,8 +65,17 @@
   margin: 0;
   color: #fff;
   font-size: clamp(1.55rem, 3vw, 2.45rem);
+  font-weight: 900;
   line-height: 1.08;
   letter-spacing: -0.035em;
+}
+
+.workflow-roadmap-external-title {
+  width: min(1180px, 100%);
+  max-width: 1180px;
+  margin: 0 auto 1.15rem;
+  text-align: center;
+  text-shadow: 0 0 24px rgba(255, 215, 0, 0.22);
 }
 
 .workflow-title-brand {
@@ -78,13 +87,12 @@
   background:
     linear-gradient(
       110deg,
-      #fff 0%,
-      #fff 34%,
-      #f9dc76 43%,
-      #ffd700 50%,
-      #fff7bc 57%,
-      #fff 66%,
-      #fff 100%
+      #b58a28 0%,
+      #ffd700 24%,
+      #fff2a6 42%,
+      #ffd700 58%,
+      #c9a84c 76%,
+      #ffe57a 100%
     );
   background-size: 260% 100%;
   background-clip: text;

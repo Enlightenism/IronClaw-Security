@@ -100,18 +100,17 @@ export default function WorkflowRoadmap() {
       aria-labelledby="workflow-roadmap-title"
       data-testid="workflow-roadmap"
     >
+      <h2
+        id="workflow-roadmap-title"
+        className="workflow-roadmap-title workflow-roadmap-external-title workflow-gold-title-shine"
+        data-testid="workflow-roadmap-title"
+      >
+        The <span className="workflow-title-brand">IronClaw-Security</span>{" "}
+        Front Gate Protocol
+      </h2>
       <div className="workflow-roadmap-canvas">
         <div className="workflow-roadmap-heading">
           <div>
-            <h2
-              id="workflow-roadmap-title"
-              className="workflow-roadmap-title workflow-gold-title-shine"
-              data-testid="workflow-roadmap-title"
-            >
-              The{" "}
-              <span className="workflow-title-brand">IronClaw-Security</span>{" "}
-              Front Gate Protocol
-            </h2>
             <p
               className="workflow-roadmap-subtitle"
               data-testid="workflow-roadmap-subtitle"
