@@ -344,6 +344,15 @@ afterEach(() => {
 });
 
 describe("dashboard navigation", () => {
+  it("renders the new dashboard knight image", async () => {
+    await renderDashboard();
+
+    expect(screen.getByAltText("IronClaw-Security knight")).toHaveAttribute(
+      "src",
+      "/images/Golden%20Knight%202.png?v=20261205",
+    );
+  });
+
   it("does not render inspector or policy links in the top nav", async () => {
     await renderDashboard();
 

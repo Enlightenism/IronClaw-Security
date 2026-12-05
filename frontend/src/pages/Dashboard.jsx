@@ -12,7 +12,7 @@ import { useAuth } from "@/context/AuthContext";
 import api, { payments } from "@/lib/api";
 
 const DASHBOARD_LOGO_SRC = "/images/logo128pxl.svg";
-const DASHBOARD_KNIGHT_SRC = "/images/Golden%20Knight%202.png";
+const DASHBOARD_KNIGHT_SRC = "/images/Golden%20Knight%202.png?v=20261205";
 const FOOTER_RESOURCE_LINKS = [
   { label: "TryHackMe", href: "https://tryhackme.com" },
   { label: "Cisco Networking Academy", href: "https://www.netacad.com" },

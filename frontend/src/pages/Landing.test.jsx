@@ -896,6 +896,13 @@ describe("Landing", () => {
         name: /The IronClaw-Security Front Gate Protocol/i,
       }),
     ).toBeInTheDocument();
+    const roadmapTitle = within(workflow).getByTestId("workflow-roadmap-title");
+    expect(roadmapTitle).toHaveClass("workflow-roadmap-external-title");
+    expect(
+      roadmapTitle.compareDocumentPosition(
+        workflow.querySelector(".workflow-roadmap-canvas"),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(
       within(workflow).getByTestId("workflow-roadmap-subtitle").textContent,
     ).toMatch(/Powerful Python Security.*OSCP \+ CISSP/i);
