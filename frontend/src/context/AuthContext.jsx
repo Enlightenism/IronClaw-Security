@@ -17,7 +17,11 @@ const COOKIE_CONSENT_STORAGE_KEY = "ironclaw.cookie-consent";
 const getCookieConsent = () => {
   try {
     const consent = localStorage.getItem(COOKIE_CONSENT_STORAGE_KEY);
-    return consent === "accepted" || consent === "denied" ? consent : null;
+    if (consent === "accepted") return "accepted";
+    if (consent !== null) {
+      localStorage.removeItem(COOKIE_CONSENT_STORAGE_KEY);
+    }
+    return null;
   } catch {
     return null;
   }
@@ -336,20 +340,26 @@ export const AuthProvider = ({ children }) => {
 
       setCookieConsentState(consent);
 
-      try {
-        localStorage.setItem(COOKIE_CONSENT_STORAGE_KEY, consent);
-      } catch {
-        // Keep the choice effective in memory even if storage is unavailable.
-      }
-
-      moveSupabaseAuthStorage(consent);
-
       if (consent === "denied") {
+        try {
+          localStorage.removeItem(COOKIE_CONSENT_STORAGE_KEY);
+        } catch {
+          // The in-memory denied choice still prevents persistent auth.
+        }
+        moveSupabaseAuthStorage("denied");
         clearCachedAuth();
         syncAxiosToken(session);
         return;
       }
 
+      try {
+        localStorage.setItem(COOKIE_CONSENT_STORAGE_KEY, "accepted");
+      } catch {
+        setCookieConsentState(null);
+        return;
+      }
+
+      moveSupabaseAuthStorage("accepted");
       syncAxiosToken(session);
     },
     [session],

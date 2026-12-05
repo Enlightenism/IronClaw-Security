@@ -231,13 +231,16 @@ describe("AuthContext", () => {
     renderWithProvider();
 
     await waitFor(() =>
-      expect(screen.getByTestId("cookie-consent")).toHaveTextContent("denied"),
+      expect(screen.getByTestId("cookie-consent")).toHaveTextContent("null"),
     );
+
+    expect(localStorageStore["ironclaw.cookie-consent"]).toBeUndefined();
 
     await act(async () => {
       fireEvent.click(screen.getByText("deny cookies"));
     });
 
+    expect(localStorageStore["ironclaw.cookie-consent"]).toBeUndefined();
     expect(localStorageStore["ironclaw.auth.token"]).toBeUndefined();
     expect(localStorageStore["ironclaw.auth.orgId"]).toBeUndefined();
     expect(api.defaults.headers.common["Authorization"]).toBeUndefined();
@@ -266,6 +269,30 @@ describe("AuthContext", () => {
     expect(localStorageStore["ironclaw.cookie-consent"]).toBe("accepted");
     expect(localStorageStore["ironclaw.auth.token"]).toBe("token-123");
     expect(moveSupabaseAuthStorage).toHaveBeenCalledWith("accepted");
+  });
+
+  it("allows sign in after accept and persists the returned session", async () => {
+    delete localStorageStore["ironclaw.cookie-consent"];
+    const session = makeSession();
+    supabase.auth.signInWithPassword.mockResolvedValue({
+      data: { user: session.user, session },
+      error: null,
+    });
+
+    renderWithProvider();
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("accept cookies"));
+      fireEvent.click(screen.getByText("authenticate"));
+    });
+
+    expect(supabase.auth.signInWithPassword).toHaveBeenCalledWith({
+      email: "user@example.com",
+      password: "password123",
+    });
+    expect(screen.getByTestId("session")).toHaveTextContent("token-123");
+    expect(localStorageStore["ironclaw.cookie-consent"]).toBe("accepted");
+    expect(localStorageStore["ironclaw.auth.token"]).toBe("token-123");
   });
 
   it("subscribes to auth state changes and updates state from the callback", async () => {

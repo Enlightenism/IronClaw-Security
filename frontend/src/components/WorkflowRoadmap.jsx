@@ -53,6 +53,18 @@ const SECURITY_LAYERS = [
   "Policy engine",
 ];
 
+const SEMICIRCLE_SEGMENTS = STAGES.slice(0, -1).map((_, index) => {
+  const startX = 6.25 + index * 12.5;
+  const endX = 6.25 + (index + 1) * 12.5;
+  const isBottomArc = index % 2 === 0;
+
+  return {
+    d: isBottomArc
+      ? `M ${startX} 38 C ${startX} 82, ${endX} 82, ${endX} 38`
+      : `M ${startX} 38 C ${startX} -6, ${endX} -6, ${endX} 38`,
+  };
+});
+
 export default function WorkflowRoadmap() {
   const [activeStage, setActiveStage] = useState(0);
 
@@ -70,7 +82,17 @@ export default function WorkflowRoadmap() {
   const scanActive = activeStage >= 3;
   const verdictReached = activeStage >= 6;
   const released = activeStage === STAGES.length - 1;
-  const progress = ((activeStage + 1) / STAGES.length) * 100;
+  const interceptActive = activeStage === 1;
+  const normalizeActive = activeStage === 2;
+  const sandboxActive = activeStage === 3;
+  const pythonActive = activeStage === 4;
+  const aiBrainActive = activeStage === 5;
+  const interceptedOrNormalized =
+    activeStage === 0
+      ? "Untrusted"
+      : activeStage === 1
+        ? "Intercepted"
+        : "Normalized";
 
   return (
     <section
@@ -81,21 +103,38 @@ export default function WorkflowRoadmap() {
       <div className="workflow-roadmap-canvas">
         <div className="workflow-roadmap-heading">
           <div>
-            <h2 id="workflow-roadmap-title">
-              Powerful Python Security Built By Professionals with combined OSCP
-              + CISSP qualifications
-            </h2>
-            <p className="workflow-roadmap-subtitle">
-              The <span className="metal-gold-text">IronClaw-Security</span>{" "}
+            <h2
+              id="workflow-roadmap-title"
+              className="workflow-roadmap-title workflow-gold-title-shine"
+              data-testid="workflow-roadmap-title"
+            >
+              The{" "}
+              <span className="workflow-title-brand">IronClaw-Security</span>{" "}
               Front Gate Protocol
+            </h2>
+            <p
+              className="workflow-roadmap-subtitle"
+              data-testid="workflow-roadmap-subtitle"
+            >
+              <span className="workflow-gold-shine">
+                Powerful Python Security
+              </span>{" "}
+              Built By Professionals with combined{" "}
+              <span className="workflow-gold-shine">OSCP + CISSP</span>{" "}
+              qualifications
             </p>
           </div>
           <p className="workflow-roadmap-explanation">
-            Agent output is isolated in a sandbox separate from the user&apos;s
-            machine, then fully scanned instantly by our Python security system
-            and AI brain that we built especially for IronClaw-Security, before
-            it is released to the user&apos;s computer. Blocking threats that
-            the user wouldn&apos;t even know were there.
+            <span className="workflow-gold-shine">Agent output</span> is{" "}
+            <span className="workflow-gold-shine">isolated</span> in a{" "}
+            <span className="workflow-gold-shine">sandbox</span> separate from
+            the user&apos;s machine, then fully scanned instantly by our Python
+            security system and{" "}
+            <span className="workflow-gold-shine">AI brain</span> that we built
+            especially for{" "}
+            <span className="workflow-gold-shine">IronClaw-Security</span>,
+            before it is released to the user&apos;s computer. Blocking threats
+            that the user wouldn&apos;t even know were there.
           </p>
         </div>
 
@@ -103,11 +142,24 @@ export default function WorkflowRoadmap() {
           className="workflow-stage-track"
           aria-label="IronClaw-Security workflow stages"
         >
-          <div className="workflow-track-base" />
-          <div
-            className="workflow-track-progress"
-            style={{ width: `${progress}%` }}
-          />
+          <svg
+            className="workflow-semicircle-track"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            {SEMICIRCLE_SEGMENTS.map((segment, index) => (
+              <path
+                key={segment.d}
+                d={segment.d}
+                className={[
+                  "workflow-semicircle",
+                  index < activeStage ? "is-complete" : "",
+                  index === activeStage - 1 ? "is-active" : "",
+                ].join(" ")}
+              />
+            ))}
+          </svg>
           {STAGES.map((stage, index) => {
             const complete = index < activeStage;
             const active = index === activeStage;
@@ -131,9 +183,16 @@ export default function WorkflowRoadmap() {
         </div>
 
         <div className="workflow-roadmap-grid">
-          <div className="workflow-output-card">
+          <div
+            className={[
+              "workflow-output-card",
+              interceptActive ? "is-intercept-active" : "",
+              normalizeActive ? "is-normalize-active" : "",
+            ].join(" ")}
+            data-testid="workflow-output-card"
+          >
             <span className="workflow-card-kicker">Agent output</span>
-            <strong>{activeStage < 1 ? "Untrusted" : "Intercepted"}</strong>
+            <strong>{interceptedOrNormalized}</strong>
             <div className="workflow-output-lines" aria-hidden="true">
               <span />
               <span />
@@ -146,7 +205,9 @@ export default function WorkflowRoadmap() {
               "workflow-sandbox",
               activeStage >= 3 ? "is-active" : "",
               scanActive ? "is-scanned" : "",
+              sandboxActive ? "is-sandbox-highlight" : "",
             ].join(" ")}
+            data-testid="workflow-sandbox"
           >
             <div className="workflow-sandbox-header">
               <span>Fresh isolated sandbox</span>
@@ -165,11 +226,12 @@ export default function WorkflowRoadmap() {
                 <div
                   className={[
                     "workflow-security-item",
-                    activeStage >= 4 && index <= activeStage - 4
+                    (pythonActive && index < 3) || (aiBrainActive && index >= 3)
                       ? "is-active"
                       : "",
                   ].join(" ")}
                   key={layer}
+                  data-testid={`workflow-security-${index + 1}`}
                 >
                   <span className="workflow-security-mark" />
                   {layer}

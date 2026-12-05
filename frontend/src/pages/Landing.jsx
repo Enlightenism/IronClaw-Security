@@ -266,10 +266,18 @@ const Landing = () => {
   const [showParticleField, setShowParticleField] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
   const [showBelowFold, setShowBelowFold] = useState(true);
-  const [cookieBannerVisible, setCookieBannerVisible] = useState(true);
-  const { user, saveCookieConsent } = useAuth();
+  const { user, cookieConsent, saveCookieConsent } = useAuth();
+  const [cookieBannerVisible, setCookieBannerVisible] = useState(
+    () => cookieConsent !== "accepted",
+  );
   const navigate = useNavigate();
   const particleFieldPaused = authOpen || !showParticleField;
+
+  useEffect(() => {
+    if (cookieConsent === "accepted") {
+      setCookieBannerVisible(false);
+    }
+  }, [cookieConsent]);
 
   useEffect(() => {
     const enableHeroEffects = () => setShowParticleField(true);
@@ -413,7 +421,7 @@ const Landing = () => {
             className="mt-9 flex flex-wrap items-center justify-center gap-x-14 gap-y-6"
           >
             <div className="flex flex-col items-center gap-1">
-              <div className="text-xs uppercase tracking-[0.3em] text-[#737373]">
+              <div className="text-platinum-gradient text-sm font-extrabold uppercase tracking-[0.28em] drop-shadow-[0_0_12px_rgba(255,255,255,0.35)]">
                 Threats blocked
               </div>
               <div className="text-4xl font-bold drop-shadow-[0_0_18px_rgba(56,189,248,0.5)]">
@@ -426,7 +434,7 @@ const Landing = () => {
             </div>
             <div className="hidden h-12 w-px bg-white/10 sm:block" />
             <div className="flex flex-col items-center gap-1">
-              <div className="text-xs uppercase tracking-[0.3em] text-[#737373]">
+              <div className="text-platinum-gradient text-sm font-extrabold uppercase tracking-[0.28em] drop-shadow-[0_0_12px_rgba(255,255,255,0.35)]">
                 Engineers protected
               </div>
               <div className="text-4xl font-bold drop-shadow-[0_0_18px_rgba(255,215,0,0.45)]">
@@ -800,8 +808,8 @@ const Landing = () => {
             <div className="flex shrink-0 gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  saveCookieConsent("denied");
+                onClick={async () => {
+                  await saveCookieConsent("denied");
                   setCookieBannerVisible(false);
                 }}
                 data-testid="cookie-deny-btn"
@@ -811,8 +819,8 @@ const Landing = () => {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  saveCookieConsent("accepted");
+                onClick={async () => {
+                  await saveCookieConsent("accepted");
                   setCookieBannerVisible(false);
                 }}
                 data-testid="cookie-accept-btn"

@@ -5,7 +5,7 @@ const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.REACT_APP_SUPABASE_ANON_KEY;
 const COOKIE_CONSENT_STORAGE_KEY = "ironclaw.cookie-consent";
 
-const consentAllowsSessionStorage = () => {
+const consentAllowsPersistentAuth = () => {
   try {
     return localStorage.getItem(COOKIE_CONSENT_STORAGE_KEY) === "accepted";
   } catch {
@@ -15,18 +15,13 @@ const consentAllowsSessionStorage = () => {
 
 const getAuthStorage = () => {
   try {
-    if (consentAllowsSessionStorage()) {
+    if (consentAllowsPersistentAuth()) {
       return localStorage;
     }
   } catch {
-    // Fall through to sessionStorage.
-  }
-
-  try {
-    return sessionStorage;
-  } catch {
     return null;
   }
+  return null;
 };
 
 const authStorage = {
@@ -51,29 +46,29 @@ const authStorage = {
 export const moveSupabaseAuthStorage = (consent) => {
   const persistent = consent === "accepted";
 
-  let source;
-  let destination;
   try {
-    source = persistent ? sessionStorage : localStorage;
-    destination = persistent ? localStorage : sessionStorage;
-  } catch {
-    return;
-  }
+    const storages = persistent
+      ? [sessionStorage]
+      : [localStorage, sessionStorage];
 
-  try {
-    const keys = [];
-    for (let index = 0; index < source.length; index += 1) {
-      const key = source.key(index);
-      if (key?.startsWith("sb-")) {
-        keys.push(key);
+    storages.forEach((source) => {
+      const keys = [];
+      for (let index = 0; index < source.length; index += 1) {
+        const key = source.key(index);
+        if (key?.startsWith("sb-")) {
+          keys.push(key);
+        }
       }
-    }
-    keys.forEach((key) => {
-      const value = source.getItem(key);
-      if (value !== null) {
-        destination.setItem(key, value);
-      }
-      source.removeItem(key);
+
+      keys.forEach((key) => {
+        if (persistent) {
+          const value = source.getItem(key);
+          if (value !== null) {
+            localStorage.setItem(key, value);
+          }
+        }
+        source.removeItem(key);
+      });
     });
   } catch {
     // Authentication remains valid in memory even if storage migration fails.

@@ -292,7 +292,10 @@ describe("Landing", () => {
   it("saves accepted cookie consent and dismisses the banner", async () => {
     await renderLanding();
 
-    fireEvent.click(screen.getByTestId("cookie-accept-btn"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("cookie-accept-btn"));
+      await Promise.resolve();
+    });
 
     expect(mockSaveCookieConsent).toHaveBeenCalledWith("accepted");
     expect(screen.queryByTestId("cookie-banner")).not.toBeInTheDocument();
@@ -301,14 +304,23 @@ describe("Landing", () => {
   it("saves denied cookie consent and dismisses the banner", async () => {
     await renderLanding();
 
-    fireEvent.click(screen.getByTestId("cookie-deny-btn"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("cookie-deny-btn"));
+      await Promise.resolve();
+    });
 
     expect(mockSaveCookieConsent).toHaveBeenCalledWith("denied");
     expect(screen.queryByTestId("cookie-banner")).not.toBeInTheDocument();
   });
 
-  it("shows the cookie banner on landing mount even after consent was saved", async () => {
+  it("does not show the cookie banner on landing mount after consent was accepted", async () => {
     await renderLanding({ user: null, cookieConsent: "accepted" });
+
+    expect(screen.queryByTestId("cookie-banner")).not.toBeInTheDocument();
+  });
+
+  it("shows the cookie banner again after denied consent", async () => {
+    await renderLanding({ user: null, cookieConsent: "denied" });
 
     expect(screen.getByTestId("cookie-banner")).toBeInTheDocument();
   });
@@ -881,16 +893,12 @@ describe("Landing", () => {
     expect(workflow).toBeInTheDocument();
     expect(
       within(workflow).getByRole("heading", {
-        name: /Powerful Python Security Built By Professionals with combined OSCP \+ CISSP qualifications/i,
+        name: /The IronClaw-Security Front Gate Protocol/i,
       }),
     ).toBeInTheDocument();
     expect(
-      within(workflow).getByText(
-        (_content, element) =>
-          element?.textContent?.replace(/\s+/g, " ").trim() ===
-          "The IronClaw-Security Front Gate Protocol",
-      ),
-    ).toBeInTheDocument();
+      within(workflow).getByTestId("workflow-roadmap-subtitle").textContent,
+    ).toMatch(/Powerful Python Security.*OSCP \+ CISSP/i);
     expect(within(workflow).getByText("Python rules")).toBeInTheDocument();
     expect(within(workflow).getByText("Prompt Guard")).toBeInTheDocument();
     expect(
@@ -900,6 +908,55 @@ describe("Landing", () => {
 
     for (let stage = 1; stage <= 8; stage += 1) {
       expect(screen.getByTestId(`workflow-stage-${stage}`)).toBeInTheDocument();
+    }
+  });
+
+  it("highlights the matching protocol box and security cards at each stage", async () => {
+    jest.useFakeTimers();
+    await renderLanding();
+
+    const advanceToStage = async (stageNumber) => {
+      await act(async () => {
+        jest.advanceTimersByTime(1600 * stageNumber);
+      });
+    };
+
+    await advanceToStage(1);
+    expect(screen.getByTestId("workflow-output-card")).toHaveClass(
+      "is-intercept-active",
+    );
+
+    await advanceToStage(1);
+    expect(screen.getByTestId("workflow-output-card")).toHaveClass(
+      "is-normalize-active",
+    );
+    expect(
+      within(screen.getByTestId("workflow-output-card")).getByText(
+        "Normalized",
+      ),
+    ).toBeInTheDocument();
+
+    await advanceToStage(1);
+    expect(screen.getByTestId("workflow-sandbox")).toHaveClass(
+      "is-sandbox-highlight",
+    );
+
+    await advanceToStage(1);
+    for (const testId of [
+      "workflow-security-1",
+      "workflow-security-2",
+      "workflow-security-3",
+    ]) {
+      expect(screen.getByTestId(testId)).toHaveClass("is-active");
+    }
+
+    await advanceToStage(1);
+    for (const testId of [
+      "workflow-security-4",
+      "workflow-security-5",
+      "workflow-security-6",
+    ]) {
+      expect(screen.getByTestId(testId)).toHaveClass("is-active");
     }
   });
 });
