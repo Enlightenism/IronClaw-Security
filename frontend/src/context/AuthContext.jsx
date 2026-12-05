@@ -6,7 +6,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { supabase } from "@/lib/supabase";
+import { moveSupabaseAuthStorage, supabase } from "@/lib/supabase";
 import api from "@/lib/api";
 
 const AuthContext = createContext(null);
@@ -210,6 +210,7 @@ export const AuthProvider = ({ children }) => {
 
   const [cachedAuthApplied] = useState(() => {
     if (getCookieConsent() !== "accepted") {
+      moveSupabaseAuthStorage("denied");
       clearCachedAuth();
       return false;
     }
@@ -267,9 +268,12 @@ export const AuthProvider = ({ children }) => {
   const authenticate = useCallback(async (email, password) => {
     ensureSharedCounterRegistry();
     setLoading(true);
+    const normalizedEmail = String(email ?? "")
+      .trim()
+      .toLowerCase();
 
     const { data, error } = await supabase.auth.signInWithPassword({
-      email,
+      email: normalizedEmail,
       password,
     });
 
@@ -292,9 +296,12 @@ export const AuthProvider = ({ children }) => {
   const register = useCallback(async (email, password) => {
     ensureSharedCounterRegistry();
     setLoading(true);
+    const normalizedEmail = String(email ?? "")
+      .trim()
+      .toLowerCase();
 
     const { data, error } = await supabase.auth.signUp({
-      email,
+      email: normalizedEmail,
       password,
     });
 
@@ -335,12 +342,11 @@ export const AuthProvider = ({ children }) => {
         // Keep the choice effective in memory even if storage is unavailable.
       }
 
+      moveSupabaseAuthStorage(consent);
+
       if (consent === "denied") {
         clearCachedAuth();
-        setSession(null);
-        setUser(null);
-        setLoading(false);
-        await supabase.auth.signOut();
+        syncAxiosToken(session);
         return;
       }
 

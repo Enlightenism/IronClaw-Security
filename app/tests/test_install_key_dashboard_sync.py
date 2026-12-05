@@ -161,13 +161,90 @@ def test_dashboard_sync_surfaces_gate_reason_platform_and_key_for_attacks() -> N
     )
 
     attack = summary["attacks"][0]
-    assert attack["title"] == "Prompt Injection Detected"
-    assert attack["threat_type"] == "prompt_injection_detected"
+    assert attack["title"] == "Prompt Injection"
+    assert attack["threat_type"] == "Prompt Injection"
     assert attack["platform"] == "openclaw"
     assert attack["key_id"] == "ik_openclaw_reason"
     assert attack["reason_codes"] == ["prompt_injection_detected"]
-    assert attack["description"] == "Blocked by IronClaw policy (block) on openclaw: prompt_injection_detected."
+    assert attack["description"] == "Blocked by IronClaw policy (block) on openclaw: Prompt Injection."
     assert "sensitive prompt contents" not in str(attack)
+
+
+def test_dashboard_sync_uses_real_public_threat_name_and_daily_block_count() -> None:
+    service = InstallKeyDashboardSyncService()
+    owner_key = "owner_dash_ai_brain"
+    today = datetime.now(UTC)
+    today_key = today.date().isoformat()
+
+    summary = service.build_dashboard_summary(
+        owner_key=owner_key,
+        install_keys=[
+            _record(key_id="ik_openclaw_ai", owner_key=owner_key, program="openclaw"),
+        ],
+        wallet_summary={"owner_key": owner_key, "balance_units": 10, "install_key_usage": {}},
+        audit_events=[
+            SimpleNamespace(
+                event_id="audit-real-1",
+                event_type="return_gate_decision",
+                severity="high",
+                created_at=today,
+                verdict="block",
+                metadata={
+                    "platform": "openclaw",
+                    "install_key_id": "ik_openclaw_ai",
+                    "reason_codes": ["ai_brain", "prompt_injection_detected"],
+                },
+            ),
+            SimpleNamespace(
+                event_id="audit-real-2",
+                event_type="return_gate_decision",
+                severity="high",
+                created_at=today,
+                verdict="block",
+                metadata={
+                    "platform": "openclaw",
+                    "install_key_id": "ik_openclaw_ai",
+                    "reason_codes": ["ai_brain", "credential_exposure"],
+                },
+            ),
+        ],
+        blocked_activity_total=2,
+    )
+
+    assert summary["blocked_activity_total"] == 2
+    assert len(summary["attacks"]) == 2
+    assert {attack["threat_type"] for attack in summary["attacks"]} == {
+        "Prompt Injection",
+        "Credential and Secret Exposure",
+    }
+    assert all("ai_brain" not in str(attack) for attack in summary["attacks"])
+    assert summary["daily_blocked_threats"][-1]["date"] == today_key
+    assert summary["daily_blocked_threats"][-1]["blocked"] == 2
+
+
+def test_dashboard_sync_deduplicates_duplicate_block_event_ids() -> None:
+    service = InstallKeyDashboardSyncService()
+    owner_key = "owner_dash_duplicate"
+    today = datetime.now(UTC)
+    event = SimpleNamespace(
+        event_id="audit-duplicate",
+        event_type="action_gate_decision",
+        severity="high",
+        created_at=today,
+        verdict="block",
+        metadata={"reason_codes": ["prompt_injection_detected"], "owner_key": owner_key},
+    )
+
+    summary = service.build_dashboard_summary(
+        owner_key=owner_key,
+        install_keys=[],
+        wallet_summary={},
+        audit_events=[event, event],
+        blocked_activity_total=2,
+    )
+
+    assert len(summary["attacks"]) == 1
+    assert summary["blocked_activity_total"] == 2
 
 
 def test_dashboard_sync_surfaces_synthetic_threat_generator_attack() -> None:
@@ -207,8 +284,11 @@ def test_dashboard_sync_surfaces_synthetic_threat_generator_attack() -> None:
 
     attack = summary["attacks"][0]
     assert attack["title"] == "Indirect Prompt Injection"
-    assert attack["threat_type"] == "Indirect prompt injection"
+    assert attack["threat_type"] == "Indirect Prompt Injection"
+    assert attack["timestamp"]
+    assert attack["category"] == "Indirect Prompt Injection"
     assert attack["key_id"] == "ik_openclaw_generator"
+    assert attack["platform"] == "openclaw"
     assert attack["verdict"] == "BLOCK"
     assert summary["blocked_activity_total"] == 1
 

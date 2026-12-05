@@ -100,8 +100,11 @@ def scan_return(
     brain_decision = evaluate_guard_security_request(brain_request, mode="enforce")
     risk_scores.append(brain_decision.risk_score)
     if brain_decision.verdict != ALLOW_VERDICT:
-        reasons.append("ai_brain")
-        reasons.extend(brain_decision.signals)
+        public_signals = [str(signal).strip() for signal in brain_decision.signals if str(signal).strip() and str(signal).strip().lower().replace("-", "_").replace(" ", "_") not in {"ai_brain", "brain", "gate", "guard", "block", "allow", "error"}]
+        if public_signals:
+            reasons.extend(dict.fromkeys(public_signals))
+        else:
+            reasons.append("ai_brain")
 
     verdict = BLOCK_VERDICT if reasons else ALLOW_VERDICT
     return ReturnScanResult(verdict=verdict, risk_score=max(risk_scores), reasons=reasons)

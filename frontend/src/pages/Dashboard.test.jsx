@@ -1499,6 +1499,10 @@ describe("dashboard structure", () => {
       { day: "Mon", units: 10 },
       { day: "Tue", units: 20 },
     ];
+    const dailyBlockedThreats = [
+      { date: "2026-07-11", label: "Sat", blocked: 1 },
+      { date: "2026-07-12", label: "Sun", blocked: 2 },
+    ];
 
     mockApiGet.mockImplementation((url) => {
       if (url === "/dashboard/overview") {
@@ -1507,6 +1511,8 @@ describe("dashboard structure", () => {
             units_today: 11,
             units_week: 77,
             daily_usage: dailyUsage,
+            daily_blocked_threats: dailyBlockedThreats,
+            threat_breakdown: { "Prompt Injection": 2 },
             attacks,
             blocked_activity_total: 5,
           }),
@@ -1527,6 +1533,12 @@ describe("dashboard structure", () => {
     expect(mockCapturedSecurityProps.unitsToday).toBe(11);
     expect(mockCapturedSecurityProps.unitsWeek).toBe(77);
     expect(mockCapturedSecurityProps.dailyUsage).toEqual(dailyUsage);
+    expect(mockCapturedSecurityProps.dailyBlockedThreats).toEqual(
+      dailyBlockedThreats,
+    );
+    expect(mockCapturedSecurityProps.threatBreakdown).toEqual({
+      "Prompt Injection": 2,
+    });
     expect(mockCapturedSecurityProps.attacks).toEqual(attacks);
     expect(mockCapturedSecurityProps.blockedAttacksTotal).toBe(5);
   });

@@ -223,7 +223,7 @@ describe("AuthModal", () => {
       });
 
       renderModal({ initialMode: "signin" });
-      fillEmail("  operator@ironclaw.io  ");
+      fillEmail("  Operator@IronClaw.IO  ");
       fillPassword("SecurePass123!");
       submitForm();
 

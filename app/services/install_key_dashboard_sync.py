@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.core.install_key_formats import InstallKeyFormatRegistry
+from app.services.audit_store import filter_public_reason_codes, normalize_public_threat_name
 
 
 class InstallKeyDashboardSyncService:
@@ -162,6 +163,19 @@ class InstallKeyDashboardSyncService:
             "metadata": dict(usage_entry.get("metadata") or {}),
         }
 
+    def _normalize_public_threat_type(
+        self,
+        metadata: dict[str, Any],
+        event_type: str,
+        reason_codes: list[str],
+    ) -> str:
+        return normalize_public_threat_name(
+            threat_title=metadata.get("threat_title"),
+            category=metadata.get("category"),
+            reason_codes=reason_codes,
+            event_type=event_type,
+        )
+
     def _normalize_attack_event(self, event: Any) -> dict[str, Any] | None:
         verdict = str(self._row_value(event, "verdict") or "").strip().lower()
         if verdict != "block":
@@ -185,16 +199,15 @@ class InstallKeyDashboardSyncService:
             metadata = {}
         event_type = str(self._row_value(event, "event_type") or "").strip()
         raw_reason_codes = metadata.get("reason_codes")
-        reason_codes = [str(code).strip() for code in raw_reason_codes if str(code).strip()] if isinstance(raw_reason_codes, list) else []
+        reason_codes = filter_public_reason_codes(raw_reason_codes)
         platform = str(metadata.get("platform") or "").strip().lower() or None
         key_id = str(metadata.get("install_key_id") or "").strip() or None
-        threat_type = str(metadata.get("category") or (reason_codes[0] if reason_codes else "") or event_type or "security_event").strip()
+        threat_type = self._normalize_public_threat_type(metadata, event_type, reason_codes)
         severity = str(self._row_value(event, "severity") or "unknown").strip()
         description = f"Blocked by IronClaw policy ({verdict})"
         if platform:
             description += f" on {platform}"
-        if reason_codes:
-            description += f": {', '.join(reason_codes)}"
+        description += f": {threat_type}"
         return {
             "id": event_id,
             "title": threat_type.replace("-", " ").replace("_", " ").title(),
@@ -202,7 +215,7 @@ class InstallKeyDashboardSyncService:
             "severity": severity,
             "timestamp": timestamp_value,
             "threat_type": threat_type,
-            "category": metadata.get("category") or threat_type,
+            "category": threat_type,
             "platform": platform,
             "key_id": key_id,
             "reason_codes": reason_codes,
@@ -299,8 +312,37 @@ class InstallKeyDashboardSyncService:
             }
             for day in daily_dates
         ]
-        attacks = [attack for event in audit_events or [] if (attack := self._normalize_attack_event(event)) is not None]
+        attacks_by_id: dict[str, dict[str, Any]] = {}
+        for event in audit_events or []:
+            attack = self._normalize_attack_event(event)
+            if attack is not None:
+                attacks_by_id.setdefault(str(attack["id"]), attack)
+        attacks = list(attacks_by_id.values())
         attacks.sort(key=lambda attack: attack["timestamp"], reverse=True)
+
+        blocked_by_date: dict[str, int] = {}
+        threat_breakdown: dict[str, int] = {}
+        for attack in attacks:
+            timestamp = str(attack.get("timestamp") or "").strip()
+            try:
+                parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+                if parsed_timestamp.tzinfo is None:
+                    parsed_timestamp = parsed_timestamp.replace(tzinfo=UTC)
+                date_key = parsed_timestamp.astimezone(UTC).date().isoformat()
+            except (TypeError, ValueError):
+                continue
+            blocked_by_date[date_key] = blocked_by_date.get(date_key, 0) + 1
+            threat_name = str(attack.get("threat_type") or "Security Threat").strip()
+            threat_breakdown[threat_name] = threat_breakdown.get(threat_name, 0) + 1
+
+        daily_blocked_threats = [
+            {
+                "date": day.isoformat(),
+                "label": day.strftime("%a"),
+                "blocked": blocked_by_date.get(day.isoformat(), 0),
+            }
+            for day in daily_dates
+        ]
 
         return {
             "owner_key": normalized_owner,
@@ -309,6 +351,8 @@ class InstallKeyDashboardSyncService:
             "units_today": units_today,
             "units_week": units_week,
             "daily_usage": daily_usage,
+            "daily_blocked_threats": daily_blocked_threats,
+            "threat_breakdown": dict(sorted(threat_breakdown.items(), key=lambda item: (-item[1], item[0]))),
             "attacks": attacks,
             "runtime_coverage": runtime_coverage,
             "install_key_slots": sorted(install_key_slots, key=lambda item: self._RUNTIME_PROGRAMS.index(item["program"])),

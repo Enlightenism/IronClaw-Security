@@ -334,6 +334,7 @@ def executeaction(
             categories = promptinjection.get("categories")
             has_prompt_injection = isinstance(categories, list) and any(category in {"prompt_injection", "indirect_prompt_injection"} for category in categories)
             reason_code = "prompt_injection_detected" if has_prompt_injection else "action_blocked"
+            threat_category = "Prompt Injection" if has_prompt_injection else "Security Action Blocked"
             # Install-gate denials are already audited by the install gate; recording them here would double count.
             record_gate_audit_event(
                 gate="action",
@@ -345,6 +346,8 @@ def executeaction(
                 session_id=request.sessionid,
                 details={
                     "action_type": request.actiontype,
+                    "category": threat_category,
+                    "threat_title": threat_category,
                     "risk_score": finalriskscore,
                     "prompt_injection_flagged": bool(promptinjection.get("flagged")),
                     "categories": categories if isinstance(categories, list) else [],

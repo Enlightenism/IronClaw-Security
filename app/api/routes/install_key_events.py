@@ -439,6 +439,7 @@ def _apply_event(
         return True, {"event_type": event_name, "status": "reported"}
 
     if event_name in {"action_blocked", "prompt_injection_detected"}:
+        threat_category = "Prompt Injection" if event_name == "prompt_injection_detected" else "Security Action Blocked"
         record_gate_audit_event(
             gate="action",
             verdict="block",
@@ -447,7 +448,14 @@ def _apply_event(
             owner_key=owner_key,
             decision_id=event_id,
             session_id=str(metadata.get("session_id") or "").strip() or None,
-            details={"key_id": key_id, "event_type": event_name, "action_type": payload.action_type or event_name, "source": "install-key-events"},
+            details={
+                "key_id": key_id,
+                "category": threat_category,
+                "threat_title": threat_category,
+                "event_type": event_name,
+                "action_type": payload.action_type or event_name,
+                "source": "install-key-events",
+            },
         )
         return False, {"event_type": event_name, "status": "recorded"}
 

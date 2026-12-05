@@ -617,10 +617,38 @@ def get_dashboard_overview(
         newest_first=True,
         predicate=_matches_owner,
     )
-    owner_blocked_total = sum(1 for event in audit_store.list_events(limit=None, include_seeded=False, predicate=_matches_owner) if (event.verdict or "").lower() == "block")
+    audit_events_for_dashboard_sync = audit_store.list_events(
+        limit=None,
+        include_seeded=False,
+        newest_first=True,
+        predicate=_matches_owner,
+    )
+    owner_block_events: dict[str, Any] = {}
+    for event in audit_store.list_events(
+        limit=None,
+        include_seeded=False,
+        predicate=_matches_owner,
+    ):
+        if (event.verdict or "").strip().lower() != "block":
+            continue
+        event_id = str(getattr(event, "event_id", "") or "").strip()
+        if event_id:
+            owner_block_events.setdefault(event_id, event)
+        else:
+            owner_block_events[f"block-{len(owner_block_events)}"] = event
+    owner_blocked_total = len(owner_block_events)
 
     open_incidents = [i for i in incidents if i.status in {"open", "triaged"}]
-    blocked_events = [e for e in audit_events if (e.verdict or "").lower() == "block"]
+    blocked_events_by_id: dict[str, Any] = {}
+    for event in audit_events:
+        if (event.verdict or "").strip().lower() != "block":
+            continue
+        event_id = str(getattr(event, "event_id", "") or "").strip()
+        if event_id:
+            blocked_events_by_id.setdefault(event_id, event)
+        else:
+            blocked_events_by_id[f"block-{len(blocked_events_by_id)}"] = event
+    blocked_events = list(blocked_events_by_id.values())
 
     integration_rollups: dict[str, dict[str, int | str]] = {}
     for event in audit_events:
@@ -655,7 +683,7 @@ def get_dashboard_overview(
         owner_key=resolved_owner,
         install_keys=install_key_records,
         wallet_summary=wallet.as_summary() if wallet is not None else {},
-        audit_events=audit_events,
+        audit_events=audit_events_for_dashboard_sync,
         blocked_activity_total=owner_blocked_total,
     )
 

@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, within } from "@testing-library/react";
 
 jest.mock("@/hooks/useCountUp", () => ({
   useCountUp: (value) => value,
@@ -11,6 +11,15 @@ jest.mock("framer-motion", () => {
   return {
     AnimatePresence: ({ children }) => <>{children}</>,
     motion: {
+      div: ({ children, ...props }) => {
+        const filteredProps = { ...props };
+        delete filteredProps.layout;
+        delete filteredProps.initial;
+        delete filteredProps.animate;
+        delete filteredProps.exit;
+        delete filteredProps.transition;
+        return <div {...filteredProps}>{children}</div>;
+      },
       tr: ({ children, ...props }) => {
         const filteredProps = { ...props };
         delete filteredProps.layout;
@@ -49,7 +58,7 @@ const ATTACKS = [
     timestamp: "2026-07-12T10:15:00.000Z",
     threat_type: "Prompt Injection",
     risk_score: 22,
-    verdict: "ALLOW",
+    verdict: "BLOCK",
   },
   {
     id: "attack-2",
@@ -105,6 +114,43 @@ describe("SecurityAnalysis", () => {
     expect(screen.getByText("Units used this week")).toBeInTheDocument();
   });
 
+  it("renders a threat ticker and 7-day blocked-threat chart", () => {
+    const dailyBlockedThreats = [
+      { date: "2026-07-11", label: "Sat", blocked: 1 },
+      { date: "2026-07-12", label: "Sun", blocked: 2 },
+    ];
+
+    render(
+      <SecurityAnalysis
+        unitsToday={120}
+        unitsWeek={840}
+        dailyUsage={DAILY_USAGE}
+        dailyBlockedThreats={dailyBlockedThreats}
+        attacks={ATTACKS}
+      />,
+    );
+
+    expect(screen.getByTestId("threat-ticker")).toHaveTextContent(
+      "Prompt Injection",
+    );
+    expect(screen.getByTestId("threat-ticker")).toHaveTextContent("Blocked");
+    const tickerTimestamp = new Date(ATTACKS[0].timestamp).toLocaleString(
+      undefined,
+      {
+        month: "short",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      },
+    );
+    expect(screen.getByTestId("threat-ticker")).toHaveTextContent(
+      tickerTimestamp,
+    );
+    expect(
+      screen.getByText("Threats blocked — last 7 days"),
+    ).toBeInTheDocument();
+  });
+
   it("renders live values immediately when incoming data is provided", () => {
     render(
       <SecurityAnalysis
@@ -137,7 +183,9 @@ describe("SecurityAnalysis", () => {
 
     expect(screen.getByText("333")).toBeInTheDocument();
     expect(screen.getByText("999")).toBeInTheDocument();
-    expect(screen.getByText("Prompt Injection")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("attack-log")).getByText("Prompt Injection"),
+    ).toBeInTheDocument();
 
     unmount();
 
@@ -156,7 +204,9 @@ describe("SecurityAnalysis", () => {
     expect(screen.queryByTestId("attack-log-skeleton")).not.toBeInTheDocument();
     expect(screen.getByText("333")).toBeInTheDocument();
     expect(screen.getByText("999")).toBeInTheDocument();
-    expect(screen.getByText("Prompt Injection")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("attack-log")).getByText("Prompt Injection"),
+    ).toBeInTheDocument();
     expect(
       screen.queryByText("No threats recorded yet."),
     ).not.toBeInTheDocument();
@@ -174,7 +224,9 @@ describe("SecurityAnalysis", () => {
 
     expect(screen.getByText("10")).toBeInTheDocument();
     expect(screen.getByText("20")).toBeInTheDocument();
-    expect(screen.getByText("Prompt Injection")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("attack-log")).getByText("Prompt Injection"),
+    ).toBeInTheDocument();
 
     rerender(
       <SecurityAnalysis
@@ -205,23 +257,58 @@ describe("SecurityAnalysis", () => {
     expect(screen.getByText("Malware File")).toBeInTheDocument();
   });
 
-  it("renders a chart shell with the same number of cells as usage points", () => {
+  it("renders seven blocked-threat chart points instead of unit usage points", () => {
+    const dailyBlockedThreats = [
+      { date: "2026-07-06", label: "Mon", blocked: 0 },
+      { date: "2026-07-07", label: "Tue", blocked: 1 },
+      { date: "2026-07-08", label: "Wed", blocked: 0 },
+      { date: "2026-07-09", label: "Thu", blocked: 0 },
+      { date: "2026-07-10", label: "Fri", blocked: 0 },
+      { date: "2026-07-11", label: "Sat", blocked: 0 },
+      { date: "2026-07-12", label: "Sun", blocked: 3 },
+    ];
+
     render(
       <SecurityAnalysis
         unitsToday={12}
         unitsWeek={45}
         dailyUsage={DAILY_USAGE}
+        dailyBlockedThreats={dailyBlockedThreats}
         attacks={ATTACKS}
       />,
     );
 
-    expect(screen.getByTestId("bar-chart")).toHaveAttribute(
-      "data-points",
-      String(DAILY_USAGE.length),
+    expect(screen.getByTestId("bar-chart")).toHaveAttribute("data-points", "7");
+    expect(screen.getAllByTestId("chart-cell")).toHaveLength(7);
+  });
+
+  it("aggregates attacks from the same day into one threat-chart point", () => {
+    const sameDayAttacks = [
+      {
+        id: "same-day-1",
+        timestamp: "2026-07-12T10:15:00.000Z",
+        threat_type: "Prompt Injection",
+        verdict: "BLOCK",
+      },
+      {
+        id: "same-day-2",
+        timestamp: "2026-07-12T18:45:00.000Z",
+        threat_type: "Credential Exposure",
+        verdict: "BLOCK",
+      },
+    ];
+
+    render(
+      <SecurityAnalysis
+        unitsToday={12}
+        unitsWeek={45}
+        dailyBlockedThreats={[{ date: "2026-07-12", label: "Sun", blocked: 2 }]}
+        attacks={sameDayAttacks}
+      />,
     );
-    expect(screen.getAllByTestId("chart-cell")).toHaveLength(
-      DAILY_USAGE.length,
-    );
+
+    expect(screen.getByTestId("threat-ticker")).toHaveTextContent("Blocked");
+    expect(screen.getByTestId("bar-chart")).toBeInTheDocument();
   });
 
   it("renders attack rows with timestamp, threat, and a Blocked verdict", () => {
@@ -234,12 +321,15 @@ describe("SecurityAnalysis", () => {
       />,
     );
 
-    expect(screen.getByText("Prompt Injection")).toBeInTheDocument();
-    expect(screen.getByText("Secrets Leakage")).toBeInTheDocument();
-    expect(screen.getByText("Malware File")).toBeInTheDocument();
+    const attackLog = within(screen.getByTestId("attack-log"));
+    expect(attackLog.getByText("Prompt Injection")).toBeInTheDocument();
+    expect(attackLog.getByText("Secrets Leakage")).toBeInTheDocument();
+    expect(attackLog.getByText("Malware File")).toBeInTheDocument();
     expect(screen.queryByText("Risk")).not.toBeInTheDocument();
     expect(screen.queryByText("22")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Blocked")).toHaveLength(ATTACKS.length);
+    expect(
+      within(screen.getByTestId("attack-log")).getAllByText("Blocked"),
+    ).toHaveLength(ATTACKS.length);
     expect(screen.queryByText("BLOCK")).not.toBeInTheDocument();
     expect(screen.queryByText("ALLOW")).not.toBeInTheDocument();
   });
@@ -271,7 +361,11 @@ describe("SecurityAnalysis", () => {
     );
 
     expect(screen.getByTestId("attack-log")).toBeInTheDocument();
-    expect(screen.getByText("No threats recorded yet.")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("threat-ticker")).getByText(
+        "No threats recorded yet.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("does not show loading skeletons on a later empty mount after cache has already been populated", () => {

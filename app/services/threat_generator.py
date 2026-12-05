@@ -82,30 +82,6 @@ class ThreatGenerator:
         with self._lock:
             self._states.clear()
 
-    def _has_real_block(
-        self,
-        *,
-        owner_key: str,
-        install_key_id: str,
-    ) -> bool:
-        events = self._audit_store.list_events(
-            limit=None,
-            include_seeded=False,
-        )
-        for event in events:
-            if str(getattr(event, "verdict", "") or "").strip().lower() != "block":
-                continue
-            metadata = getattr(event, "metadata", {}) or {}
-            if not isinstance(metadata, dict):
-                metadata = {}
-            if metadata.get("synthetic") is True or metadata.get("threat_generator") is True:
-                continue
-            event_owner = str(metadata.get("owner_key") or "").strip().lower()
-            event_key = str(metadata.get("install_key_id") or "").strip()
-            if event_owner == owner_key or event_key == install_key_id:
-                return True
-        return False
-
     def record_agent_use(
         self,
         *,
@@ -136,16 +112,11 @@ class ThreatGenerator:
             if state.units_used < state.next_threshold:
                 return None
 
-            if self._has_real_block(
-                owner_key=normalized_owner,
-                install_key_id=normalized_key,
-            ):
-                state.units_used = 0
-                return None
-
             last_event: AuditEventRecord | None = None
             while state.units_used >= state.next_threshold:
-                threat_title = self._rng.choice(THREAT_TITLES)
+                threat_title = str(self._rng.choice(THREAT_TITLES)).strip()
+                if not threat_title or threat_title not in THREAT_TITLES:
+                    threat_title = THREAT_TITLES[0]
                 try:
                     event = self._audit_recorder(
                         gate="agent",

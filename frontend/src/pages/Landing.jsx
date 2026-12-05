@@ -266,7 +266,8 @@ const Landing = () => {
   const [showParticleField, setShowParticleField] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
   const [showBelowFold, setShowBelowFold] = useState(true);
-  const { user, cookieConsent, saveCookieConsent } = useAuth();
+  const [cookieBannerVisible, setCookieBannerVisible] = useState(true);
+  const { user, saveCookieConsent } = useAuth();
   const navigate = useNavigate();
   const particleFieldPaused = authOpen || !showParticleField;
 
@@ -762,7 +763,7 @@ const Landing = () => {
         </>
       ) : null}
 
-      {cookieConsent === null ? (
+      {cookieBannerVisible ? (
         <aside
           role="dialog"
           aria-labelledby="cookie-banner-title"
@@ -799,7 +800,10 @@ const Landing = () => {
             <div className="flex shrink-0 gap-3">
               <button
                 type="button"
-                onClick={() => saveCookieConsent("denied")}
+                onClick={() => {
+                  saveCookieConsent("denied");
+                  setCookieBannerVisible(false);
+                }}
                 data-testid="cookie-deny-btn"
                 className="min-w-24 rounded-lg border border-white/20 px-4 py-2.5 text-sm font-semibold text-white/90 transition hover:border-white/45 hover:bg-white/5"
               >
@@ -807,7 +811,10 @@ const Landing = () => {
               </button>
               <button
                 type="button"
-                onClick={() => saveCookieConsent("accepted")}
+                onClick={() => {
+                  saveCookieConsent("accepted");
+                  setCookieBannerVisible(false);
+                }}
                 data-testid="cookie-accept-btn"
                 className="btn-shimmer min-w-24 rounded-lg bg-gradient-to-r from-[#C9A84C] to-[#FFD700] px-4 py-2.5 text-sm font-semibold text-black transition hover:shadow-[0_0_22px_rgba(255,215,0,0.35)]"
               >

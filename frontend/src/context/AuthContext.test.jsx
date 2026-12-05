@@ -7,7 +7,7 @@ import {
   fireEvent,
 } from "@testing-library/react";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
-import { supabase } from "@/lib/supabase";
+import { moveSupabaseAuthStorage, supabase } from "@/lib/supabase";
 import api from "@/lib/api";
 
 jest.mock("@/lib/api", () => ({
@@ -22,6 +22,7 @@ jest.mock("@/lib/api", () => ({
 }));
 
 jest.mock("@/lib/supabase", () => ({
+  moveSupabaseAuthStorage: jest.fn(),
   supabase: {
     auth: {
       getSession: jest.fn(),
@@ -222,7 +223,7 @@ describe("AuthContext", () => {
     );
   });
 
-  it("denied consent clears cached login and signs out", async () => {
+  it("denied consent clears cached login without signing out the active session", async () => {
     localStorageStore["ironclaw.cookie-consent"] = "denied";
     localStorageStore["ironclaw.auth.token"] = "cached-token";
     localStorageStore["ironclaw.auth.orgId"] = "org-1";
@@ -241,7 +242,8 @@ describe("AuthContext", () => {
     expect(localStorageStore["ironclaw.auth.orgId"]).toBeUndefined();
     expect(api.defaults.headers.common["Authorization"]).toBeUndefined();
     expect(api.defaults.headers.common["X-Org-Id"]).toBeUndefined();
-    expect(supabase.auth.signOut).toHaveBeenCalled();
+    expect(moveSupabaseAuthStorage).toHaveBeenCalledWith("denied");
+    expect(supabase.auth.signOut).not.toHaveBeenCalled();
   });
 
   it("accepted consent persists the active login token", async () => {
@@ -263,6 +265,7 @@ describe("AuthContext", () => {
 
     expect(localStorageStore["ironclaw.cookie-consent"]).toBe("accepted");
     expect(localStorageStore["ironclaw.auth.token"]).toBe("token-123");
+    expect(moveSupabaseAuthStorage).toHaveBeenCalledWith("accepted");
   });
 
   it("subscribes to auth state changes and updates state from the callback", async () => {

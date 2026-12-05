@@ -48,8 +48,8 @@ const CustomTooltip = ({ active, payload }) => {
     return (
       <div className="glass rounded-lg px-3 py-2 text-xs">
         <p className="font-tech text-white">{payload[0].payload.label}</p>
-        <p className="text-[#38BDF8]">
-          {payload[0].value.toLocaleString()} units
+        <p className="text-[#EF4444]">
+          {payload[0].value.toLocaleString()} threats blocked
         </p>
       </div>
     );
@@ -123,6 +123,8 @@ const EMPTY_CACHE = {
   unitsToday: 0,
   unitsWeek: 0,
   dailyUsage: [],
+  dailyBlockedThreats: [],
+  threatBreakdown: {},
   attacks: [],
   blockedAttacksTotal: 0,
 };
@@ -132,14 +134,18 @@ let securityAnalysisCache = null;
 const SecurityAnalysis = ({
   unitsToday = 0,
   unitsWeek = 0,
-  dailyUsage = [],
-  attacks = [],
+  dailyUsage = EMPTY_CACHE.dailyUsage,
+  dailyBlockedThreats = EMPTY_CACHE.dailyBlockedThreats,
+  threatBreakdown = EMPTY_CACHE.threatBreakdown,
+  attacks = EMPTY_CACHE.attacks,
   blockedAttacksTotal = 0,
 }) => {
   const hasIncomingData =
     unitsToday > 0 ||
     unitsWeek > 0 ||
     dailyUsage.length > 0 ||
+    dailyBlockedThreats.length > 0 ||
+    Object.keys(threatBreakdown).length > 0 ||
     attacks.length > 0 ||
     blockedAttacksTotal > 0;
 
@@ -155,6 +161,8 @@ const SecurityAnalysis = ({
         unitsToday,
         unitsWeek,
         dailyUsage,
+        dailyBlockedThreats,
+        threatBreakdown,
         attacks,
         blockedAttacksTotal,
       };
@@ -194,6 +202,8 @@ const SecurityAnalysis = ({
     unitsToday,
     unitsWeek,
     dailyUsage,
+    dailyBlockedThreats,
+    threatBreakdown,
     attacks,
     blockedAttacksTotal,
     hasIncomingData,
@@ -202,31 +212,89 @@ const SecurityAnalysis = ({
   const displayData = useMemo(
     () =>
       hasIncomingData
-        ? { unitsToday, unitsWeek, dailyUsage, attacks, blockedAttacksTotal }
+        ? {
+            unitsToday,
+            unitsWeek,
+            dailyUsage,
+            dailyBlockedThreats,
+            threatBreakdown,
+            attacks,
+            blockedAttacksTotal,
+          }
         : cachedData,
     [
       hasIncomingData,
       unitsToday,
       unitsWeek,
       dailyUsage,
+      dailyBlockedThreats,
+      threatBreakdown,
       attacks,
       blockedAttacksTotal,
       cachedData,
     ],
   );
 
+  const [tickerIndex, setTickerIndex] = useState(0);
+  useEffect(() => {
+    if (displayData.attacks.length < 2) {
+      setTickerIndex(0);
+      return undefined;
+    }
+    const interval = globalThis.setInterval(() => {
+      setTickerIndex((current) => (current + 1) % displayData.attacks.length);
+    }, 3500);
+    return () => globalThis.clearInterval(interval);
+  }, [displayData.attacks]);
+
+  const threatChartData = useMemo(() => {
+    if (displayData.dailyBlockedThreats.length > 0) {
+      return displayData.dailyBlockedThreats.map((entry) => ({
+        date: entry.date,
+        label: entry.label,
+        blocked: Number(entry.blocked ?? 0),
+      }));
+    }
+
+    const now = new Date();
+    const dates = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+      );
+      date.setUTCDate(date.getUTCDate() - (6 - index));
+      return date;
+    });
+    const counts = new Map(
+      dates.map((date) => [date.toISOString().slice(0, 10), 0]),
+    );
+    displayData.attacks.forEach((attack) => {
+      const timestamp = new Date(attack.timestamp);
+      if (Number.isNaN(timestamp.getTime())) return;
+      const dateKey = timestamp.toISOString().slice(0, 10);
+      if (counts.has(dateKey)) {
+        counts.set(dateKey, counts.get(dateKey) + 1);
+      }
+    });
+    return dates.map((date) => ({
+      date: date.toISOString().slice(0, 10),
+      label: date.toLocaleDateString(undefined, {
+        weekday: "short",
+        timeZone: "UTC",
+      }),
+      blocked: counts.get(date.toISOString().slice(0, 10)) ?? 0,
+    }));
+  }, [displayData.dailyBlockedThreats, displayData.attacks]);
+
   const chartCells = useMemo(
     () =>
-      displayData.dailyUsage.map((entry, idx) => (
+      threatChartData.map((entry, idx) => (
         <Cell
           key={`${entry.label ?? idx}-${idx}`}
-          fill="#38BDF8"
-          fillOpacity={
-            0.45 + (idx / (displayData.dailyUsage.length || 1)) * 0.5
-          }
+          fill="#EF4444"
+          fillOpacity={0.45 + (idx / (threatChartData.length || 1)) * 0.5}
         />
       )),
-    [displayData.dailyUsage],
+    [threatChartData],
   );
 
   const attackRows = useMemo(
@@ -263,6 +331,11 @@ const SecurityAnalysis = ({
     [displayData.attacks],
   );
 
+  const tickerAttack =
+    displayData.attacks.length > 0
+      ? displayData.attacks[tickerIndex % displayData.attacks.length]
+      : null;
+
   return (
     <div
       className="glass-blue rounded-2xl p-7"
@@ -291,7 +364,7 @@ const SecurityAnalysis = ({
       </div>
 
       <div className="mb-2 text-[10px] uppercase tracking-widest text-[#BFC1C2]">
-        Daily unit usage &mdash; last 7 days
+        Threats blocked &mdash; last 7 days
       </div>
 
       {isHydrating ? (
@@ -300,7 +373,7 @@ const SecurityAnalysis = ({
         <div className="mb-6 h-48 w-full" data-testid="usage-chart">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
-              data={displayData.dailyUsage}
+              data={threatChartData}
               margin={{ top: 8, right: 4, left: -18, bottom: 0 }}
             >
               <CartesianGrid
@@ -331,7 +404,7 @@ const SecurityAnalysis = ({
                 content={<CustomTooltip />}
                 cursor={{ fill: "rgba(56,189,248,0.08)" }}
               />
-              <Bar dataKey="units" radius={[4, 4, 0, 0]}>
+              <Bar dataKey="blocked" radius={[4, 4, 0, 0]}>
                 {chartCells}
               </Bar>
             </BarChart>
@@ -353,6 +426,48 @@ const SecurityAnalysis = ({
           </span>
         </div>
       </div>
+
+      {!isHydrating && (
+        <div
+          className="mb-3 overflow-hidden rounded-lg border border-[#EF4444]/20 bg-[#EF4444]/5 px-4 py-3"
+          data-testid="threat-ticker"
+          aria-live="polite"
+        >
+          <AnimatePresence mode="wait" initial={false}>
+            {tickerAttack ? (
+              <motion.div
+                key={tickerAttack.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.35 }}
+                className="flex flex-wrap items-center gap-2 font-tech text-xs"
+              >
+                <span className="text-[#737373]">
+                  {fmtTime(tickerAttack.timestamp)}
+                </span>
+                <span className="font-semibold text-white">
+                  {tickerAttack.category === "scan_incomplete"
+                    ? "Scan incomplete"
+                    : tickerAttack.threat_type}
+                </span>
+                <span className="rounded border border-[#EF4444]/25 px-2 py-0.5 text-[10px] font-semibold text-[#EF4444]">
+                  Blocked
+                </span>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="no-threats"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="text-xs text-[#737373]"
+              >
+                No threats recorded yet.
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
 
       {isHydrating ? (
         <TableSkeleton />

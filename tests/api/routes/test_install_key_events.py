@@ -172,6 +172,8 @@ def test_blocked_event_is_recorded_to_audit_without_wallet_change(client: TestCl
     assert recorded[0]["platform"] == "claude_code"
     assert recorded[0]["owner_key"] == owner_key
     assert recorded[0]["decision_id"] == f"{record.key_id}:evt_block_001"
+    assert recorded[0]["details"]["category"] == "Security Action Blocked"
+    assert recorded[0]["details"]["threat_title"] == "Security Action Blocked"
 
     wallet = wallet_registry.get_wallet(owner_key)
     assert wallet is not None
@@ -259,8 +261,10 @@ def test_canonical_usage_and_reporting_events_bind_to_install_key_owner(client: 
     assert "does not match the authenticated install key owner" in generic_response.json()["detail"]
 
 
-def test_missing_body_key_id_uses_authenticated_install_key(client: TestClient) -> None:
+def test_missing_body_key_id_uses_authenticated_install_key(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     record = _make_paid_key(owner_key="owner_evt_004")
+    recorded: list[dict[str, object]] = []
+    monkeypatch.setattr(install_key_events_module, "record_gate_audit_event", lambda **kwargs: recorded.append(kwargs))
     response = _post_event(
         client,
         record,
@@ -275,6 +279,11 @@ def test_missing_body_key_id_uses_authenticated_install_key(client: TestClient) 
 
     assert response.status_code == 200, response.text
     assert response.json()["key_id"] == record.key_id
+    assert len(recorded) == 1
+    assert recorded[0]["platform"] == "openclaw"
+    assert recorded[0]["owner_key"] == "owner_evt_004"
+    assert recorded[0]["details"]["category"] == "Prompt Injection"
+    assert recorded[0]["details"]["threat_title"] == "Prompt Injection"
 
 
 def test_generation_event_is_rejected_for_telemetry_only_route(client: TestClient) -> None:
@@ -297,11 +306,13 @@ def test_generation_event_is_rejected_for_telemetry_only_route(client: TestClien
     assert any("action_blocked" in str(item) for item in detail)
 
 
-def test_duplicate_event_id_is_idempotent(client: TestClient) -> None:
+def test_duplicate_event_id_is_idempotent(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     owner_key = "owner_evt_005"
     wallet_registry = get_unit_wallet_registry()
     wallet_registry.credit_units(owner_key, 200, metadata={"seeded": True})
     record = _make_paid_key(owner_key=owner_key)
+    recorded: list[dict[str, object]] = []
+    monkeypatch.setattr(install_key_events_module, "record_gate_audit_event", lambda **kwargs: recorded.append(kwargs))
 
     payload = {
         "event_id": "evt_duplicate_001",
@@ -320,6 +331,9 @@ def test_duplicate_event_id_is_idempotent(client: TestClient) -> None:
     assert second.status_code == 200, second.text
     assert second.json()["wallet_updated"] is False
     assert second.json()["metadata"]["status"] == "duplicate"
+    assert len(recorded) == 1
+    assert recorded[0]["owner_key"] == owner_key
+    assert recorded[0]["platform"] == "openclaw"
 
     wallet = wallet_registry.get_wallet(owner_key)
     assert wallet is not None

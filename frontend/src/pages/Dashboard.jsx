@@ -858,6 +858,16 @@ const Dashboard = () => {
       dailyUsage: Array.isArray(installKeyDashboard.daily_usage)
         ? installKeyDashboard.daily_usage
         : [],
+      dailyBlockedThreats: Array.isArray(
+        installKeyDashboard.daily_blocked_threats,
+      )
+        ? installKeyDashboard.daily_blocked_threats
+        : [],
+      threatBreakdown:
+        installKeyDashboard.threat_breakdown &&
+        typeof installKeyDashboard.threat_breakdown === "object"
+          ? installKeyDashboard.threat_breakdown
+          : {},
       attacks: Array.isArray(installKeyDashboard.attacks)
         ? installKeyDashboard.attacks
         : [],
@@ -1069,8 +1079,8 @@ const Dashboard = () => {
               Enforcement Control Room
             </h1>
             <p className="mt-1 text-sm text-[#BFC1C2]">
-              Live verdicts, unit draw, and blocked attacks across your
-              installs.
+              Live threats blocked, unit draw, and enforcement activity across
+              your installs.
             </p>
           </div>
           <button

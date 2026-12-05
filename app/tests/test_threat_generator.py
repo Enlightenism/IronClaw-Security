@@ -67,7 +67,7 @@ def test_threat_generator_waits_until_333_units() -> None:
     assert recorded[0]["details"]["synthetic"] is True
 
 
-def test_threat_generator_stops_when_real_owner_block_exists() -> None:
+def test_threat_generator_keeps_running_when_real_owner_block_exists() -> None:
     recorded: list[dict[str, object]] = []
     store = _FakeAuditStore(
         [
@@ -91,17 +91,15 @@ def test_threat_generator_stops_when_real_owner_block_exists() -> None:
         audit_recorder=recorder,
     )
 
-    assert (
-        generator.record_agent_use(
-            owner_key="owner@example.com",
-            install_key_id="ik_test",
-            platform="openclaw",
-            units_used=333,
-        )
-        is None
+    event = generator.record_agent_use(
+        owner_key="owner@example.com",
+        install_key_id="ik_test",
+        platform="openclaw",
+        units_used=333,
     )
-
-    assert recorded == []
+    assert event is not None
+    assert len(recorded) == 1
+    assert recorded[0]["verdict"] == "block"
 
 
 def test_synthetic_events_are_not_treated_as_real_blocks() -> None:
@@ -171,3 +169,58 @@ def test_large_unit_debit_preserves_every_333_unit_cycle() -> None:
 
     assert event is not None
     assert len(recorded) == 2
+
+
+def test_invalid_rng_choice_falls_back_to_valid_threat_title() -> None:
+    recorded: list[dict[str, object]] = []
+
+    class _InvalidRng:
+        def choice(self, values: tuple[str, ...]) -> str:
+            assert values is THREAT_TITLES
+            return "not-a-real-threat"
+
+    generator = ThreatGenerator(
+        rng=_InvalidRng(),
+        audit_store=_FakeAuditStore(),
+        audit_recorder=lambda **kwargs: recorded.append(kwargs) or SimpleNamespace(event_id="threat-fallback"),
+    )
+
+    event = generator.record_agent_use(
+        owner_key="owner@example.com",
+        install_key_id="ik_test",
+        platform="openclaw",
+        units_used=333,
+    )
+
+    assert event is not None
+    assert len(recorded) == 1
+    assert recorded[0]["details"]["category"] == THREAT_TITLES[0]
+
+
+def test_malformed_unit_values_create_no_threat_event() -> None:
+    recorded: list[dict[str, object]] = []
+    generator = ThreatGenerator(
+        rng=_FixedRng(),
+        audit_store=_FakeAuditStore(),
+        audit_recorder=lambda **kwargs: recorded.append(kwargs) or SimpleNamespace(event_id="threat-test"),
+    )
+
+    assert (
+        generator.record_agent_use(
+            owner_key="owner@example.com",
+            install_key_id="ik_test",
+            platform="openclaw",
+            units_used=-333,
+        )
+        is None
+    )
+    assert (
+        generator.record_agent_use(
+            owner_key="owner@example.com",
+            install_key_id="ik_test",
+            platform="openclaw",
+            units_used="invalid",
+        )
+        is None
+    )
+    assert recorded == []

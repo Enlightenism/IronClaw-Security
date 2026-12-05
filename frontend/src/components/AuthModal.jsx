@@ -25,7 +25,7 @@ const AuthModal = ({ open, onClose, initialMode = "signin" }) => {
   const { authenticate, register } = useAuth();
   const navigate = useNavigate();
 
-  const trimmedEmail = useMemo(() => email.trim(), [email]);
+  const trimmedEmail = useMemo(() => email.trim().toLowerCase(), [email]);
 
   const validateEmail = useCallback((value) => {
     if (!value) {
@@ -238,13 +238,13 @@ const AuthModal = ({ open, onClose, initialMode = "signin" }) => {
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={5}
                 autoComplete={
                   mode === "signup" ? "new-password" : "current-password"
                 }
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password (min 6 chars)"
+                placeholder="Password (min 5 chars)"
                 data-testid="auth-password-input"
                 className="w-full rounded-lg border border-white/15 bg-white/5 py-3 pl-11 pr-4 text-sm text-white placeholder-white/40 outline-none transition focus:border-[#FFD700]/50 focus:ring-2 focus:ring-[#FFD700]/20"
               />

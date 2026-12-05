@@ -1054,6 +1054,42 @@ class TestDashboardOverviewKpis:
             _clear_registry_overrides()
             reset_security_audit_store()
 
+    def test_blocked_attacks_kpi_counts_real_and_synthetic_blocks_together(self, dashboard_client: TestClient) -> None:
+        mock_wallet = _make_unit_wallet_registry(_OWNER_KEY)
+        mock_wallet.list_ledger_entries.return_value = []
+        _apply_registry_overrides(_make_install_key_registry(), mock_wallet, _make_billing_registry(_OWNER_KEY))
+        audit_store = get_security_audit_store()
+
+        try:
+            audit_store.create_event(
+                event_type="action_gate_decision",
+                severity="high",
+                summary="Real blocked threat",
+                verdict="block",
+                metadata={"owner_key": _OWNER_KEY, "synthetic": False, "category": "Prompt Injection"},
+            )
+            audit_store.create_event(
+                event_type="agent_gate_decision",
+                severity="high",
+                summary="Synthetic blocked threat",
+                verdict="block",
+                metadata={"owner_key": _OWNER_KEY, "synthetic": True, "category": "Indirect Prompt Injection"},
+            )
+            body = dashboard_client.get("/dashboard/overview", params={"owner_key": _OWNER_KEY}).json()
+            blocked = next(kpi["value"] for kpi in body["kpis"] if kpi["key"] == "blocked_attacks")
+            assert blocked == 2
+            install_dashboard = body["metadata"]["install_key_dashboard"]
+            assert len(install_dashboard["daily_blocked_threats"]) == 7
+            today_blocked = install_dashboard["daily_blocked_threats"][-1]["blocked"]
+            assert today_blocked == 2
+            assert set(install_dashboard["threat_breakdown"]) == {
+                "Prompt Injection",
+                "Indirect Prompt Injection",
+            }
+        finally:
+            _clear_registry_overrides()
+            reset_security_audit_store()
+
     def test_blocked_attacks_kpi_is_not_capped_by_attack_feed_window(self, dashboard_client: TestClient) -> None:
         mock_wallet = _make_unit_wallet_registry(_OWNER_KEY)
         mock_wallet.list_ledger_entries.return_value = []

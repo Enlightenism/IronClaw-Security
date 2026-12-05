@@ -42,6 +42,72 @@ SYSTEM_ERROR_REASON_CODES = frozenset(
     }
 )
 
+PUBLIC_IMPLEMENTATION_LABELS = frozenset(
+    {
+        "ai_brain",
+        "brain",
+        "gate",
+        "guard",
+        "block",
+        "blocked",
+        "allow",
+        "error",
+        "security_event",
+    }
+)
+
+PUBLIC_THREAT_NAME_ALIASES = {
+    "prompt_injection_detected": "Prompt Injection",
+    "indirect_prompt_injection": "Indirect Prompt Injection",
+    "action_blocked": "Security Action Blocked",
+    "malware_detected": "Malware",
+    "credential_exposure": "Credential and Secret Exposure",
+    "secret_exposure": "Credential and Secret Exposure",
+    "data_exfiltration": "Data Exfiltration",
+    "command_injection": "Command Injection",
+    "remote_code_execution": "Remote Code Execution",
+    "tool_poisoning": "Tool Poisoning",
+}
+
+
+def normalize_public_threat_name(
+    *,
+    category: Any = None,
+    threat_title: Any = None,
+    reason_codes: Any = None,
+    event_type: Any = None,
+) -> str:
+    candidates = [threat_title, category]
+    if isinstance(reason_codes, (list, tuple, set)):
+        candidates.extend(reason_codes)
+    candidates.append(event_type)
+
+    for candidate in candidates:
+        normalized = str(candidate or "").strip()
+        if not normalized:
+            continue
+        lookup = normalized.lower().replace("-", "_").replace(" ", "_")
+        if lookup in PUBLIC_IMPLEMENTATION_LABELS:
+            continue
+        if lookup in PUBLIC_THREAT_NAME_ALIASES:
+            return PUBLIC_THREAT_NAME_ALIASES[lookup]
+        return normalized.replace("-", " ").replace("_", " ").title()
+    return "Security Threat"
+
+
+def filter_public_reason_codes(reason_codes: Any) -> list[str]:
+    if not isinstance(reason_codes, (list, tuple, set)):
+        return []
+    public_codes: list[str] = []
+    for code in reason_codes:
+        normalized = str(code).strip()
+        lookup = normalized.lower().replace("-", "_").replace(" ", "_")
+        if not normalized or lookup in PUBLIC_IMPLEMENTATION_LABELS:
+            continue
+        if normalized not in public_codes:
+            public_codes.append(normalized)
+    return public_codes
+
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)

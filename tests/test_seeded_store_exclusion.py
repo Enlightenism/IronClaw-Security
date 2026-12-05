@@ -3,8 +3,25 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-from app.services.audit_store import AuditEventRecord, SecurityAuditEventStore
+from app.services.audit_store import (
+    AuditEventRecord,
+    SecurityAuditEventStore,
+    filter_public_reason_codes,
+    normalize_public_threat_name,
+)
 from app.services.incident_store import IncidentStoreInMemory
+
+
+def test_public_threat_name_normalization_strips_ai_brain() -> None:
+    assert (
+        normalize_public_threat_name(
+            category="ai_brain",
+            reason_codes=["ai_brain", "prompt_injection_detected"],
+            event_type="return_gate_decision",
+        )
+        == "Prompt Injection"
+    )
+    assert filter_public_reason_codes(["ai_brain", "prompt_injection_detected", "ai_brain"]) == ["prompt_injection_detected"]
 
 
 def test_incident_store_excludes_seeded_records_from_production_kpis() -> None:

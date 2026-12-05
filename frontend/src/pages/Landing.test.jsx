@@ -295,6 +295,7 @@ describe("Landing", () => {
     fireEvent.click(screen.getByTestId("cookie-accept-btn"));
 
     expect(mockSaveCookieConsent).toHaveBeenCalledWith("accepted");
+    expect(screen.queryByTestId("cookie-banner")).not.toBeInTheDocument();
   });
 
   it("saves denied cookie consent and dismisses the banner", async () => {
@@ -303,12 +304,13 @@ describe("Landing", () => {
     fireEvent.click(screen.getByTestId("cookie-deny-btn"));
 
     expect(mockSaveCookieConsent).toHaveBeenCalledWith("denied");
+    expect(screen.queryByTestId("cookie-banner")).not.toBeInTheDocument();
   });
 
-  it("does not show the cookie banner after consent was already saved", async () => {
+  it("shows the cookie banner on landing mount even after consent was saved", async () => {
     await renderLanding({ user: null, cookieConsent: "accepted" });
 
-    expect(screen.queryByTestId("cookie-banner")).not.toBeInTheDocument();
+    expect(screen.getByTestId("cookie-banner")).toBeInTheDocument();
   });
 
   it("shows the server value for each counter key", async () => {

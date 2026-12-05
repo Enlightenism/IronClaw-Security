@@ -185,6 +185,9 @@ def test_executeaction_reports_blocked_install_key_event(monkeypatch) -> None:
     assert kwargs["owner_key"] == install_auth.owner_key
     assert kwargs["decision_id"] == "event-blocked-001"
     assert kwargs["session_id"] == "session-blocked-001"
+    assert kwargs["details"]["category"] == "Prompt Injection"
+    assert kwargs["details"]["threat_title"] == "Prompt Injection"
+    assert "ai_brain" not in str(kwargs)
 
 
 def test_executeaction_still_denies_when_blocked_telemetry_fails(monkeypatch) -> None:
