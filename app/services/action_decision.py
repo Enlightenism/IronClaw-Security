@@ -124,4 +124,12 @@ def evaluate_action_execution(
         reasons=reasons,
         drift_report=guard_decision.get("drift_report"),
         guard_decision=None,
+        llamafirewall_status=guard_decision.get("llamafirewall_status"),
+        llamafirewall_mode=guard_decision.get("llamafirewall_mode"),
+        llamafirewall_fail_closed=guard_decision.get("llamafirewall_fail_closed"),
+        llamafirewall_verdict=guard_decision.get("llamafirewall_verdict"),
+        llamafirewall_risk_score=guard_decision.get("llamafirewall_risk_score"),
+        llamafirewall_categories=guard_decision.get("llamafirewall_categories"),
+        llamafirewall_failure_reason=guard_decision.get("llamafirewall_failure_reason"),
+        llamafirewall_latency_ms=guard_decision.get("llamafirewall_latency_ms"),
     )

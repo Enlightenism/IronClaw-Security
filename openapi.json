@@ -240,27 +240,26 @@
         "title": "ActionExecuteResponse",
         "type": "object"
       },
-      "ActionExecuteResult": {
+      "ActionGuardRequest": {
         "properties": {
-          "decision_id": {
-            "title": "Decision Id",
-            "type": "string"
-          },
-          "execution_id": {
-            "title": "Execution Id",
-            "type": "string"
-          },
-          "execution_state": {
+          "action_type": {
             "enum": [
-              "executed",
-              "denied",
-              "held",
-              "failed"
+              "file_write",
+              "file_edit",
+              "prompt_submission",
+              "message",
+              "shell_command",
+              "network_request",
+              "git_operation",
+              "tool_call",
+              "agent_action",
+              "code_scan",
+              "scan_request"
             ],
-            "title": "Execution State",
+            "title": "Action Type",
             "type": "string"
           },
-          "executor_name": {
+          "client_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -269,19 +268,14 @@
                 "type": "null"
               }
             ],
-            "title": "Executor Name"
+            "title": "Client Id"
           },
-          "executor_result": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ExecutorResult"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "content": {
+            "default": "",
+            "title": "Content",
+            "type": "string"
           },
-          "file_path": {
+          "session_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -290,97 +284,134 @@
                 "type": "null"
               }
             ],
-            "title": "File Path"
+            "title": "Session Id"
           },
-          "halted_by_boundary": {
-            "title": "Halted By Boundary",
-            "type": "boolean"
-          },
-          "policy_verdict": {
+          "target": {
+            "minLength": 1,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_type",
+          "target"
+        ],
+        "title": "ActionGuardRequest",
+        "type": "object"
+      },
+      "ActionGuardResponse": {
+        "properties": {
+          "action_type": {
             "enum": [
-              "allow",
-              "block"
+              "file_write",
+              "file_edit",
+              "prompt_submission",
+              "message",
+              "shell_command",
+              "network_request",
+              "git_operation",
+              "tool_call",
+              "agent_action",
+              "code_scan",
+              "scan_request"
             ],
-            "title": "Policy Verdict",
+            "title": "Action Type",
             "type": "string"
           },
-          "reason": {
-            "title": "Reason",
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "content": {
+            "title": "Content",
             "type": "string"
+          },
+          "matched_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Patterns",
+            "type": "array"
           },
           "reasons": {
             "items": {
-              "$ref": "#/components/schemas/ExecutionReason"
+              "$ref": "#/components/schemas/ActionReason"
             },
             "title": "Reasons",
             "type": "array"
-          },
-          "request_id": {
-            "title": "Request Id",
-            "type": "string"
-          },
-          "response_action": {
-            "enum": [
-              "allow",
-              "block",
-              "review"
-            ],
-            "title": "Response Action",
-            "type": "string"
-          },
-          "response_status": {
-            "enum": [
-              "completed",
-              "queued_for_review",
-              "denied"
-            ],
-            "title": "Response Status",
-            "type": "string"
-          },
-          "review_item_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Review Item Id"
           },
           "risk_score": {
             "title": "Risk Score",
             "type": "integer"
           },
-          "should_execute": {
-            "title": "Should Execute",
+          "scan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Id"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "should_halt": {
+            "title": "Should Halt",
             "type": "boolean"
           },
-          "trace_id": {
-            "title": "Trace Id",
+          "should_warn": {
+            "const": false,
+            "title": "Should Warn",
+            "type": "boolean"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "allow",
+              "block"
+            ],
+            "title": "Verdict",
             "type": "string"
           }
         },
         "required": [
-          "execution_id",
-          "execution_state",
-          "response_action",
-          "response_status",
-          "trace_id",
-          "request_id",
-          "decision_id",
-          "policy_verdict",
+          "action_type",
+          "verdict",
+          "scan_id",
+          "summary",
           "risk_score",
-          "should_execute",
-          "halted_by_boundary",
-          "review_item_id",
-          "executor_name",
-          "executor_result",
-          "reason",
-          "reasons",
-          "file_path"
+          "matched_patterns",
+          "target",
+          "content",
+          "should_halt",
+          "should_warn"
         ],
-        "title": "ActionExecuteResult",
+        "title": "ActionGuardResponse",
         "type": "object"
       },
       "ActionHistoryDetailRow": {
@@ -674,6 +705,82 @@
           "denied_count"
         ],
         "title": "ActionHistoryView",
+        "type": "object"
+      },
+      "ActionPolicyRequest": {
+        "properties": {
+          "actiontype": {
+            "description": "Action type such as httpfetch or toolcall.",
+            "title": "Actiontype",
+            "type": "string"
+          },
+          "clientid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Client or actor id.",
+            "title": "Clientid"
+          },
+          "content": {
+            "description": "Action content, prompt, or instruction text.",
+            "title": "Content",
+            "type": "string"
+          },
+          "filepath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional source file path for audit attribution.",
+            "title": "Filepath"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "Optional contextual metadata from retrieved content, tool outputs, or files.",
+            "title": "Metadata",
+            "type": "object"
+          },
+          "riskscore": {
+            "description": "Base risk score before policy adjustments.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Riskscore",
+            "type": "integer"
+          },
+          "sessionid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Session or conversation id.",
+            "title": "Sessionid"
+          },
+          "target": {
+            "description": "Target such as URL, shell, filesystem path, or tool id.",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actiontype",
+          "target",
+          "content",
+          "riskscore"
+        ],
+        "title": "ActionPolicyRequest",
         "type": "object"
       },
       "ActionReason": {
@@ -2092,237 +2199,6 @@
         "title": "ApiRouteGroupView",
         "type": "object"
       },
-      "AuditEvent": {
-        "description": "Read model — returned from the audit history endpoints.",
-        "properties": {
-          "action": {
-            "description": "Human-readable description of the action performed",
-            "title": "Action",
-            "type": "string"
-          },
-          "actor": {
-            "description": "Principal that triggered this event (user ID, agent ID, api_key, or 'system')",
-            "title": "Actor",
-            "type": "string"
-          },
-          "actor_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Type of actor: user, agent, api_key, system",
-            "title": "Actor Type"
-          },
-          "categories": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Categories",
-            "type": "array"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "event_id": {
-            "title": "Event Id",
-            "type": "string"
-          },
-          "event_type": {
-            "$ref": "#/components/schemas/AuditEventType"
-          },
-          "ip_address": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ip Address"
-          },
-          "metadata": {
-            "additionalProperties": true,
-            "title": "Metadata",
-            "type": "object"
-          },
-          "org_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Org Id"
-          },
-          "outcome": {
-            "$ref": "#/components/schemas/AuditOutcome"
-          },
-          "reasoning": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reasoning"
-          },
-          "request_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Request Id"
-          },
-          "risk_score": {
-            "default": 0,
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Risk Score",
-            "type": "integer"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "severity": {
-            "$ref": "#/components/schemas/AuditSeverity",
-            "default": "info"
-          },
-          "tags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Tags",
-            "type": "array"
-          },
-          "target_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "ID of the entity that was acted upon",
-            "title": "Target Id"
-          },
-          "target_type": {
-            "$ref": "#/components/schemas/AuditTargetType"
-          },
-          "user_agent": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Agent"
-          }
-        },
-        "required": [
-          "event_id",
-          "event_type",
-          "actor",
-          "target_type",
-          "action",
-          "outcome"
-        ],
-        "title": "AuditEvent",
-        "type": "object"
-      },
-      "AuditEventCreatePayload": {
-        "properties": {
-          "action": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Action",
-            "type": "string"
-          },
-          "actor_id": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actor Id"
-          },
-          "metadata": {
-            "additionalProperties": true,
-            "title": "Metadata",
-            "type": "object"
-          },
-          "request_id": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Request Id"
-          },
-          "result": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Result"
-          },
-          "trace_id": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trace Id"
-          }
-        },
-        "required": [
-          "action"
-        ],
-        "title": "AuditEventCreatePayload",
-        "type": "object"
-      },
       "AuditEventCreateRequest": {
         "properties": {
           "actor_id": {
@@ -2429,81 +2305,40 @@
         "title": "AuditEventCreateRequest",
         "type": "object"
       },
-      "AuditEventType": {
-        "enum": [
-          "prompt.received",
-          "prompt.scanned",
-          "prompt.injection_detected",
-          "prompt.blocked",
-          "prompt.allowed",
-          "prompt.quarantined",
-          "prompt.flagged",
-          "prompt.redacted",
-          "tool_call.received",
-          "tool_call.evaluated",
-          "tool_call.allowed",
-          "tool_call.blocked",
-          "tool_call.quarantined",
-          "tool_call.sandboxed",
-          "tool_call.failed",
-          "action.submitted",
-          "action.decision_made",
-          "action.executed",
-          "action.blocked",
-          "action.quarantined",
-          "action.failed",
-          "action.sandboxed",
-          "action.reviewed",
-          "action.review_approved",
-          "action.review_rejected",
-          "policy.evaluated",
-          "policy.violation",
-          "policy.created",
-          "policy.updated",
-          "policy.deleted",
-          "agent.session_started",
-          "agent.session_ended",
-          "agent.trust_degraded",
-          "agent.trust_restored",
-          "agent.profile_created",
-          "agent.profile_updated",
-          "auth.success",
-          "auth.failure",
-          "auth.token_revoked",
-          "auth.rate_limited",
-          "auth.permission_denied",
-          "data.access",
-          "data.export_attempted",
-          "data.export_blocked",
-          "data.redacted",
-          "data.leakage_detected",
-          "threat.detected",
-          "threat.correlated",
-          "attack.sequence_identified",
-          "ioc.matched",
-          "review.item_created",
-          "review.decision_made",
-          "review.escalated",
-          "review.approved",
-          "review.rejected",
-          "config.changed",
-          "user.created",
-          "user.updated",
-          "user.deleted",
-          "role.assigned",
-          "role.revoked",
-          "api_key.issued",
-          "api_key.revoked",
-          "system.startup",
-          "system.shutdown",
-          "system.error",
-          "system.health_check",
-          "audit.export_requested",
-          "audit.log_cleared",
-          "unknown"
+      "AuditEventListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/app__api__routes__audit__AuditEventView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "timestamp",
+          "total"
         ],
-        "title": "AuditEventType",
-        "type": "string"
+        "title": "AuditEventListResponse",
+        "type": "object"
       },
       "AuditExplorerResponse": {
         "properties": {
@@ -2668,39 +2503,6 @@
         "title": "AuditKpiView",
         "type": "object"
       },
-      "AuditListResponse": {
-        "description": "Paginated response for audit event queries.",
-        "properties": {
-          "count": {
-            "minimum": 0.0,
-            "title": "Count",
-            "type": "integer"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/AuditEvent"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "total": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total"
-          }
-        },
-        "required": [
-          "count"
-        ],
-        "title": "AuditListResponse",
-        "type": "object"
-      },
       "AuditLogItem": {
         "properties": {
           "actiontype": {
@@ -2852,22 +2654,6 @@
         ],
         "title": "AuditLogResponse",
         "type": "object"
-      },
-      "AuditOutcome": {
-        "description": "Result of the audited action.",
-        "enum": [
-          "success",
-          "failure",
-          "blocked",
-          "allowed",
-          "quarantined",
-          "warned",
-          "pending",
-          "error",
-          "unknown"
-        ],
-        "title": "AuditOutcome",
-        "type": "string"
       },
       "AuditReasonView": {
         "properties": {
@@ -3077,39 +2863,6 @@
         ],
         "title": "AuditResponse",
         "type": "object"
-      },
-      "AuditSeverity": {
-        "enum": [
-          "info",
-          "low",
-          "medium",
-          "high",
-          "critical"
-        ],
-        "title": "AuditSeverity",
-        "type": "string"
-      },
-      "AuditTargetType": {
-        "description": "The type of entity that was the target of the audited action.",
-        "enum": [
-          "prompt",
-          "tool_call",
-          "action",
-          "policy",
-          "policy_rule",
-          "agent",
-          "session",
-          "user",
-          "api_key",
-          "scan",
-          "review_item",
-          "data_record",
-          "config",
-          "system",
-          "unknown"
-        ],
-        "title": "AuditTargetType",
-        "type": "string"
       },
       "AuditTimelinePoint": {
         "properties": {
@@ -3513,7 +3266,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/app__schemas__scan__ScanRequest"
+              "$ref": "#/components/schemas/ScanRequest"
             },
             "maxItems": 100,
             "minItems": 1,
@@ -3536,7 +3289,7 @@
           },
           "items": {
             "items": {
-              "$ref": "#/components/schemas/app__schemas__scan__ScanResponse"
+              "$ref": "#/components/schemas/ScanResponse"
             },
             "title": "Items",
             "type": "array"
@@ -12142,6 +11895,18 @@
             "title": "Halted By Boundary",
             "type": "boolean"
           },
+          "llamafirewall": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llamafirewall"
+          },
           "policy_verdict": {
             "enum": [
               "allow",
@@ -12473,46 +12238,6 @@
         "title": "ExecutionKpiView",
         "type": "object"
       },
-      "ExecutionReason": {
-        "properties": {
-          "details": {
-            "title": "Details",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
-          },
-          "source": {
-            "enum": [
-              "policy",
-              "scan",
-              "ai"
-            ],
-            "title": "Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source",
-          "label",
-          "details",
-          "score"
-        ],
-        "title": "ExecutionReason",
-        "type": "object"
-      },
       "ExecutionReasonView": {
         "properties": {
           "details": {
@@ -12642,74 +12367,6 @@
           "sandboxrequired"
         ],
         "title": "ExecutorConfigurationView",
-        "type": "object"
-      },
-      "ExecutorResult": {
-        "properties": {
-          "action_type": {
-            "title": "Action Type",
-            "type": "string"
-          },
-          "actor_id": {
-            "title": "Actor Id",
-            "type": "string"
-          },
-          "details": {
-            "additionalProperties": true,
-            "title": "Details",
-            "type": "object"
-          },
-          "executed_action_type": {
-            "title": "Executed Action Type",
-            "type": "string"
-          },
-          "executed_target": {
-            "title": "Executed Target",
-            "type": "string"
-          },
-          "file_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "File Path"
-          },
-          "matched_patterns": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Matched Patterns",
-            "type": "array"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "mode": {
-            "title": "Mode",
-            "type": "string"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "title": "ExecutorResult",
         "type": "object"
       },
       "FeedForceRunRequest": {
@@ -13694,6 +13351,99 @@
         "title": "GooseManifestResponse",
         "type": "object"
       },
+      "GuardActionRequest": {
+        "properties": {
+          "action_type": {
+            "title": "Action Type",
+            "type": "string"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_type",
+          "target",
+          "content",
+          "client_id",
+          "session_id"
+        ],
+        "title": "GuardActionRequest",
+        "type": "object"
+      },
+      "GuardActionResponse": {
+        "properties": {
+          "action_type": {
+            "title": "Action Type",
+            "type": "string"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "matched_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Patterns",
+            "type": "array"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "should_halt": {
+            "title": "Should Halt",
+            "type": "boolean"
+          },
+          "should_warn": {
+            "const": false,
+            "title": "Should Warn",
+            "type": "boolean"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "allow",
+              "block"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_type",
+          "target",
+          "content",
+          "verdict",
+          "should_halt",
+          "should_warn",
+          "client_id",
+          "session_id"
+        ],
+        "title": "GuardActionResponse",
+        "type": "object"
+      },
       "GuardBundleRequest": {
         "properties": {
           "model_output": {
@@ -13973,34 +13723,6 @@
         "title": "GuardPolicyResponse",
         "type": "object"
       },
-      "GuardReasonView": {
-        "properties": {
-          "details": {
-            "title": "Details",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "score": {
-            "title": "Score",
-            "type": "integer"
-          },
-          "source": {
-            "title": "Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source",
-          "label",
-          "details",
-          "score"
-        ],
-        "title": "GuardReasonView",
-        "type": "object"
-      },
       "GuardRegistryEntry": {
         "properties": {
           "enabled": {
@@ -14107,6 +13829,68 @@
           "effective_text": {
             "title": "Effective Text",
             "type": "string"
+          },
+          "llamafirewall_categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Llamafirewall Categories",
+            "type": "array"
+          },
+          "llamafirewall_failure_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llamafirewall Failure Reason"
+          },
+          "llamafirewall_latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llamafirewall Latency Ms"
+          },
+          "llamafirewall_risk_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llamafirewall Risk Score"
+          },
+          "llamafirewall_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llamafirewall Status"
+          },
+          "llamafirewall_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llamafirewall Verdict"
           },
           "matched_patterns": {
             "items": {
@@ -17651,6 +17435,56 @@
         "title": "IntegrationCapabilityResponse",
         "type": "object"
       },
+      "IntegrationCompatibilityResponse": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CompatibilityCheckView"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "integration_id": {
+            "title": "Integration Id",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/CompatibilityIssueView"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CompatibilitySummaryView"
+          },
+          "target": {
+            "$ref": "#/components/schemas/CompatibilityTargetView"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "timestamp",
+          "integration_id",
+          "target",
+          "summary"
+        ],
+        "title": "IntegrationCompatibilityResponse",
+        "type": "object"
+      },
       "IntegrationEventView": {
         "properties": {
           "category": {
@@ -17919,6 +17753,59 @@
         "title": "IntegrationMetricView",
         "type": "object"
       },
+      "IntegrationObservabilityResponse": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationAlertView"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationEventView"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "integration_id": {
+            "title": "Integration Id",
+            "type": "string"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationMetricView"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/IntegrationObservabilitySummaryView"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "timestamp",
+          "integration_id",
+          "summary"
+        ],
+        "title": "IntegrationObservabilityResponse",
+        "type": "object"
+      },
       "IntegrationObservabilitySummaryView": {
         "properties": {
           "environment": {
@@ -18083,6 +17970,45 @@
           "mode"
         ],
         "title": "IntegrationProviderView",
+        "type": "object"
+      },
+      "IntegrationReadinessResponse": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ReadinessCheckView"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "integration_id": {
+            "title": "Integration Id",
+            "type": "string"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/ReadinessSummaryView"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "timestamp",
+          "integration_id",
+          "readiness"
+        ],
+        "title": "IntegrationReadinessResponse",
         "type": "object"
       },
       "IntegrationRecordResponse": {
@@ -18310,49 +18236,6 @@
           "rollout"
         ],
         "title": "IntegrationRolloutResponse",
-        "type": "object"
-      },
-      "IntegrationRolloutsResponse": {
-        "properties": {
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "rollouts": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Rollouts",
-            "type": "array"
-          }
-        },
-        "required": [
-          "integration_id",
-          "rollouts"
-        ],
-        "title": "IntegrationRolloutsResponse",
-        "type": "object"
-      },
-      "IntegrationSecretsResponse": {
-        "properties": {
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "secrets": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Secrets",
-            "type": "array"
-          }
-        },
-        "required": [
-          "integration_id",
-          "secrets"
-        ],
-        "title": "IntegrationSecretsResponse",
         "type": "object"
       },
       "IntegrationSettingsActions": {
@@ -18842,6 +18725,54 @@
         "title": "IntegrationTargetView",
         "type": "object"
       },
+      "IntegrationTelemetryResponse": {
+        "properties": {
+          "integration_id": {
+            "title": "Integration Id",
+            "type": "string"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetrySeriesView"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetrySignalView"
+            },
+            "title": "Signals",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/TelemetrySummaryView"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "timestamp",
+          "integration_id",
+          "telemetry",
+          "metrics",
+          "signals"
+        ],
+        "title": "IntegrationTelemetryResponse",
+        "type": "object"
+      },
       "IntegrationTransitionView": {
         "properties": {
           "action": {
@@ -18890,32 +18821,66 @@
         "title": "IntegrationTransitionView",
         "type": "object"
       },
-      "IntegrationVerificationCheckResponse": {
+      "IntegrationVerificationResponse": {
         "properties": {
-          "check_id": {
-            "title": "Check Id",
+          "adapter_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Version"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/VerificationCheckView"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "integration_id": {
+            "title": "Integration Id",
             "type": "string"
           },
-          "detail": {
-            "title": "Detail",
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "service": {
+            "title": "Service",
             "type": "string"
           },
-          "label": {
-            "title": "Label",
+          "status": {
+            "title": "Status",
             "type": "string"
           },
-          "passed": {
-            "title": "Passed",
-            "type": "boolean"
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/VerificationSummaryView"
           }
         },
         "required": [
-          "check_id",
-          "label",
-          "passed",
-          "detail"
+          "status",
+          "service",
+          "timestamp",
+          "integration_id",
+          "verification",
+          "checks"
         ],
-        "title": "IntegrationVerificationCheckResponse",
+        "title": "IntegrationVerificationResponse",
         "type": "object"
       },
       "IntegrationsTokenResponse": {
@@ -19084,7 +19049,238 @@
         "title": "LivenessResponse",
         "type": "object"
       },
+      "LlamaFirewallAgentScanRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action_type": {
+            "minLength": 1,
+            "title": "Action Type",
+            "type": "string"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "content": {
+            "default": "",
+            "title": "Content",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "target": {
+            "minLength": 1,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_type",
+          "target"
+        ],
+        "title": "LlamaFirewallAgentScanRequest",
+        "type": "object"
+      },
+      "LlamaFirewallCodeScanRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "code": {
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "language": {
+            "default": "unknown",
+            "title": "Language",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "LlamaFirewallCodeScanRequest",
+        "type": "object"
+      },
+      "LlamaFirewallCombinedScanRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Type"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "content": {
+            "default": "",
+            "title": "Content",
+            "type": "string"
+          },
+          "language": {
+            "default": "unknown",
+            "title": "Language",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "title": "LlamaFirewallCombinedScanRequest",
+        "type": "object"
+      },
+      "LlamaFirewallPromptScanRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "prompt": {
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "LlamaFirewallPromptScanRequest",
+        "type": "object"
+      },
       "LlamaFirewallScanRequest": {
+        "additionalProperties": false,
         "properties": {
           "action_type": {
             "minLength": 1,
@@ -19114,7 +19310,7 @@
           },
           "mode": {
             "default": "enforce",
-            "pattern": "^(enforce|monitor)$",
+            "pattern": "^(enforce|monitor|dryrun)$",
             "title": "Mode",
             "type": "string"
           },
@@ -19146,11 +19342,6 @@
             "minimum": 0.0,
             "title": "Risk Score",
             "type": "integer"
-          },
-          "scan_result": {
-            "additionalProperties": true,
-            "title": "Scan Result",
-            "type": "object"
           },
           "scanner_id": {
             "anyOf": [
@@ -24992,45 +25183,6 @@
         "title": "ReadinessSummaryView",
         "type": "object"
       },
-      "ReasonItem": {
-        "properties": {
-          "details": {
-            "title": "Details",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
-          },
-          "source": {
-            "enum": [
-              "policy",
-              "scan",
-              "ai"
-            ],
-            "title": "Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source",
-          "label",
-          "details"
-        ],
-        "title": "ReasonItem",
-        "type": "object"
-      },
       "ReasonLabelCount": {
         "properties": {
           "count": {
@@ -26287,47 +26439,6 @@
         "title": "ReturnGateRequest",
         "type": "object"
       },
-      "ReturnGateScanResponse": {
-        "properties": {
-          "audit_only": {
-            "default": true,
-            "title": "Audit Only",
-            "type": "boolean"
-          },
-          "reasons": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "risk_score": {
-            "title": "Risk Score",
-            "type": "integer"
-          },
-          "sandbox_id": {
-            "title": "Sandbox Id",
-            "type": "string"
-          },
-          "stage": {
-            "title": "Stage",
-            "type": "string"
-          },
-          "verdict": {
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "verdict",
-          "sandbox_id",
-          "stage",
-          "reasons",
-          "risk_score"
-        ],
-        "title": "ReturnGateScanResponse",
-        "type": "object"
-      },
       "ReturnGateTransformResponse": {
         "properties": {
           "reasons": {
@@ -26336,6 +26447,17 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "released_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released Text"
           },
           "replacement": {
             "anyOf": [
@@ -26361,6 +26483,7 @@
           "verdict",
           "sandbox_id",
           "replacement",
+          "released_text",
           "reasons"
         ],
         "title": "ReturnGateTransformResponse",
@@ -27670,6 +27793,224 @@
           "items"
         ],
         "title": "ScanHistoryListResponse",
+        "type": "object"
+      },
+      "ScanRequest": {
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "target_type": {
+            "enum": [
+              "prompt",
+              "github_repo",
+              "skill",
+              "archive",
+              "url",
+              "text",
+              "local_path"
+            ],
+            "title": "Target Type",
+            "type": "string"
+          },
+          "target_value": {
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Target Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_type",
+          "target_value"
+        ],
+        "title": "ScanRequest",
+        "type": "object"
+      },
+      "ScanResponse": {
+        "properties": {
+          "checks_loaded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks Loaded",
+            "type": "array"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
+          "failed_checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed Checks",
+            "type": "array"
+          },
+          "matched_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Patterns",
+            "type": "array"
+          },
+          "max_severity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Severity"
+          },
+          "primary_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Category"
+          },
+          "quarantine_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarantine Reason"
+          },
+          "review_status": {
+            "default": "none",
+            "enum": [
+              "none",
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "title": "Review Status",
+            "type": "string"
+          },
+          "risk_score": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Risk Score",
+            "type": "integer"
+          },
+          "risky_files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Risky Files",
+            "type": "array"
+          },
+          "sandbox_lane": {
+            "default": "none",
+            "enum": [
+              "none",
+              "prompt_injection",
+              "code_execution",
+              "exfiltration",
+              "high_risk_misc"
+            ],
+            "title": "Sandbox Lane",
+            "type": "string"
+          },
+          "scan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Id"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "target_type": {
+            "title": "Target Type",
+            "type": "string"
+          },
+          "target_value": {
+            "title": "Target Value",
+            "type": "string"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timestamp"
+          },
+          "untrusted": {
+            "default": false,
+            "title": "Untrusted",
+            "type": "boolean"
+          },
+          "verdict": {
+            "enum": [
+              "allow",
+              "block"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "summary",
+          "target_type",
+          "target_value",
+          "risk_score"
+        ],
+        "title": "ScanResponse",
         "type": "object"
       },
       "SchedulerStartResponse": {
@@ -32206,301 +32547,6 @@
         "title": "ActionDecisionResponse",
         "type": "object"
       },
-      "app__api__actionguard__ActionGuardRequest": {
-        "properties": {
-          "actiontype": {
-            "description": "Action type such as httpfetch or toolcall.",
-            "title": "Actiontype",
-            "type": "string"
-          },
-          "clientid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Client or actor identifier.",
-            "title": "Clientid"
-          },
-          "content": {
-            "description": "Prompt or action content to guard.",
-            "title": "Content",
-            "type": "string"
-          },
-          "filepath": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional source filepath for audit attribution.",
-            "title": "Filepath"
-          },
-          "metadata": {
-            "additionalProperties": true,
-            "description": "Optional metadata from retrieved docs, tools, or external sources.",
-            "title": "Metadata",
-            "type": "object"
-          },
-          "riskscore": {
-            "description": "Base risk score for guard evaluation.",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Riskscore",
-            "type": "integer"
-          },
-          "sessionid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Session or workflow identifier.",
-            "title": "Sessionid"
-          },
-          "target": {
-            "description": "Execution target such as URL, shell, file path, or tool id.",
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "actiontype",
-          "target",
-          "content",
-          "riskscore"
-        ],
-        "title": "ActionGuardRequest",
-        "type": "object"
-      },
-      "app__api__actionguard__ActionGuardResponse": {
-        "properties": {
-          "actiontype": {
-            "title": "Actiontype",
-            "type": "string"
-          },
-          "adjustedriskscore": {
-            "title": "Adjustedriskscore",
-            "type": "integer"
-          },
-          "allowed": {
-            "title": "Allowed",
-            "type": "boolean"
-          },
-          "baseriskscore": {
-            "title": "Baseriskscore",
-            "type": "integer"
-          },
-          "enforced_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "ISO timestamp when the enforcement decision was recorded.",
-            "title": "Enforced At"
-          },
-          "filepath": {
-            "title": "Filepath",
-            "type": "string"
-          },
-          "guard_confidence": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Confidence score from local guard analysis.",
-            "title": "Guard Confidence"
-          },
-          "guard_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Local guard model identifier used for analysis.",
-            "title": "Guard Model"
-          },
-          "guard_reasoning": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Reasoning text from local guard analysis.",
-            "title": "Guard Reasoning"
-          },
-          "guard_verdict": {
-            "anyOf": [
-              {
-                "enum": [
-                  "allow",
-                  "block"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Verdict returned by local guard analysis layer.",
-            "title": "Guard Verdict"
-          },
-          "haltedbyboundary": {
-            "title": "Haltedbyboundary",
-            "type": "boolean"
-          },
-          "promptinjection": {
-            "additionalProperties": true,
-            "title": "Promptinjection",
-            "type": "object"
-          },
-          "quarantined": {
-            "title": "Quarantined",
-            "type": "boolean"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          },
-          "reasons": {
-            "items": {
-              "$ref": "#/components/schemas/GuardReasonView"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "requiresreview": {
-            "title": "Requiresreview",
-            "type": "boolean"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          },
-          "verdict": {
-            "enum": [
-              "allow",
-              "block"
-            ],
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "actiontype",
-          "target",
-          "verdict",
-          "allowed",
-          "haltedbyboundary",
-          "requiresreview",
-          "quarantined",
-          "baseriskscore",
-          "adjustedriskscore",
-          "filepath",
-          "reason"
-        ],
-        "title": "ActionGuardResponse",
-        "type": "object"
-      },
-      "app__api__actionpolicy__ActionPolicyRequest": {
-        "properties": {
-          "actiontype": {
-            "description": "Action type such as httpfetch or toolcall.",
-            "title": "Actiontype",
-            "type": "string"
-          },
-          "clientid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Client or actor id.",
-            "title": "Clientid"
-          },
-          "content": {
-            "description": "Action content, prompt, or instruction text.",
-            "title": "Content",
-            "type": "string"
-          },
-          "filepath": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional source file path for audit attribution.",
-            "title": "Filepath"
-          },
-          "metadata": {
-            "additionalProperties": true,
-            "description": "Optional contextual metadata from retrieved content, tool outputs, or files.",
-            "title": "Metadata",
-            "type": "object"
-          },
-          "riskscore": {
-            "description": "Base risk score before policy adjustments.",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Riskscore",
-            "type": "integer"
-          },
-          "sessionid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Session or conversation id.",
-            "title": "Sessionid"
-          },
-          "target": {
-            "description": "Target such as URL, shell, filesystem path, or tool id.",
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "actiontype",
-          "target",
-          "content",
-          "riskscore"
-        ],
-        "title": "ActionPolicyRequest",
-        "type": "object"
-      },
       "app__api__actionpolicy__ActionPolicyResponse": {
         "properties": {
           "action": {
@@ -32658,28 +32704,6 @@
         "title": "ActionPolicyResponse",
         "type": "object"
       },
-      "app__api__auditlog__AuditEventListResponse": {
-        "properties": {
-          "count": {
-            "title": "Count",
-            "type": "integer"
-          },
-          "events": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Events",
-            "type": "array"
-          }
-        },
-        "required": [
-          "events",
-          "count"
-        ],
-        "title": "AuditEventListResponse",
-        "type": "object"
-      },
       "app__api__diagnostics__DiagnosticsResponse": {
         "properties": {
           "diagnostics": {
@@ -32719,176 +32743,6 @@
           "action"
         ],
         "title": "ReviewRequest",
-        "type": "object"
-      },
-      "app__api__integrations__IntegrationCompatibilityResponse": {
-        "properties": {
-          "compatible": {
-            "title": "Compatible",
-            "type": "boolean"
-          },
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "notes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Notes",
-            "type": "array"
-          }
-        },
-        "required": [
-          "integration_id",
-          "compatible",
-          "notes"
-        ],
-        "title": "IntegrationCompatibilityResponse",
-        "type": "object"
-      },
-      "app__api__integrations__IntegrationObservabilityResponse": {
-        "properties": {
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "metrics": {
-            "additionalProperties": true,
-            "title": "Metrics",
-            "type": "object"
-          },
-          "traces": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Traces",
-            "type": "array"
-          }
-        },
-        "required": [
-          "integration_id",
-          "metrics",
-          "traces"
-        ],
-        "title": "IntegrationObservabilityResponse",
-        "type": "object"
-      },
-      "app__api__integrations__IntegrationReadinessResponse": {
-        "properties": {
-          "conditions": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Conditions",
-            "type": "array"
-          },
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "ready": {
-            "title": "Ready",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "integration_id",
-          "ready",
-          "conditions"
-        ],
-        "title": "IntegrationReadinessResponse",
-        "type": "object"
-      },
-      "app__api__integrations__IntegrationTelemetryResponse": {
-        "properties": {
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "telemetry": {
-            "additionalProperties": true,
-            "title": "Telemetry",
-            "type": "object"
-          }
-        },
-        "required": [
-          "integration_id",
-          "telemetry"
-        ],
-        "title": "IntegrationTelemetryResponse",
-        "type": "object"
-      },
-      "app__api__integrations__IntegrationVerificationResponse": {
-        "properties": {
-          "checks": {
-            "items": {
-              "$ref": "#/components/schemas/IntegrationVerificationCheckResponse"
-            },
-            "title": "Checks",
-            "type": "array"
-          },
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "missing_capabilities": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Missing Capabilities",
-            "type": "array"
-          },
-          "platform": {
-            "title": "Platform",
-            "type": "string"
-          },
-          "requested_by": {
-            "title": "Requested By",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "strict": {
-            "title": "Strict",
-            "type": "boolean"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "verified": {
-            "title": "Verified",
-            "type": "boolean"
-          },
-          "verified_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Verified At"
-          }
-        },
-        "required": [
-          "integration_id",
-          "platform",
-          "status",
-          "verified",
-          "requested_by",
-          "strict",
-          "checks",
-          "missing_capabilities",
-          "summary"
-        ],
-        "title": "IntegrationVerificationResponse",
         "type": "object"
       },
       "app__api__review__ReviewReasonView": {
@@ -33198,41 +33052,6 @@
           "updated_at"
         ],
         "title": "ReviewQueueSummaryResponse",
-        "type": "object"
-      },
-      "app__api__routes__audit__AuditEventListResponse": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/app__api__routes__audit__AuditEventView"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "service": {
-            "title": "Service",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "timestamp": {
-            "title": "Timestamp",
-            "type": "string"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "status",
-          "service",
-          "timestamp",
-          "total"
-        ],
-        "title": "AuditEventListResponse",
         "type": "object"
       },
       "app__api__routes__audit__AuditEventResponse": {
@@ -34561,99 +34380,6 @@
         "title": "ReviewReasonView",
         "type": "object"
       },
-      "app__api__routes__scan__GuardActionRequest": {
-        "properties": {
-          "action_type": {
-            "title": "Action Type",
-            "type": "string"
-          },
-          "client_id": {
-            "title": "Client Id",
-            "type": "string"
-          },
-          "content": {
-            "title": "Content",
-            "type": "string"
-          },
-          "session_id": {
-            "title": "Session Id",
-            "type": "string"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target",
-          "content",
-          "client_id",
-          "session_id"
-        ],
-        "title": "GuardActionRequest",
-        "type": "object"
-      },
-      "app__api__routes__scan__GuardActionResponse": {
-        "properties": {
-          "action_type": {
-            "title": "Action Type",
-            "type": "string"
-          },
-          "client_id": {
-            "title": "Client Id",
-            "type": "string"
-          },
-          "content": {
-            "title": "Content",
-            "type": "string"
-          },
-          "matched_patterns": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Matched Patterns",
-            "type": "array"
-          },
-          "session_id": {
-            "title": "Session Id",
-            "type": "string"
-          },
-          "should_halt": {
-            "title": "Should Halt",
-            "type": "boolean"
-          },
-          "should_warn": {
-            "const": false,
-            "title": "Should Warn",
-            "type": "boolean"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          },
-          "verdict": {
-            "enum": [
-              "allow",
-              "block"
-            ],
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target",
-          "content",
-          "verdict",
-          "should_halt",
-          "should_warn",
-          "client_id",
-          "session_id"
-        ],
-        "title": "GuardActionResponse",
-        "type": "object"
-      },
       "app__api__routes__scan__ReviewRequest": {
         "properties": {
           "action": {
@@ -34669,119 +34395,6 @@
           "action"
         ],
         "title": "ReviewRequest",
-        "type": "object"
-      },
-      "app__api__routes__scan__ScanRequest": {
-        "properties": {
-          "target_type": {
-            "minLength": 1,
-            "title": "Target Type",
-            "type": "string"
-          },
-          "target_value": {
-            "minLength": 1,
-            "title": "Target Value",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target_type",
-          "target_value"
-        ],
-        "title": "ScanRequest",
-        "type": "object"
-      },
-      "app__api__routes__scan__ScanResponse": {
-        "properties": {
-          "checks_loaded": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Checks Loaded",
-            "type": "array"
-          },
-          "failed_checks": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Failed Checks",
-            "type": "array"
-          },
-          "matched_patterns": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Matched Patterns",
-            "type": "array"
-          },
-          "quarantine_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quarantine Reason"
-          },
-          "review_status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Review Status"
-          },
-          "risk_score": {
-            "title": "Risk Score",
-            "type": "integer"
-          },
-          "risky_files": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Risky Files",
-            "type": "array"
-          },
-          "scan_id": {
-            "title": "Scan Id",
-            "type": "string"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "untrusted": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Untrusted"
-          },
-          "verdict": {
-            "enum": [
-              "allow",
-              "block"
-            ],
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "scan_id",
-          "verdict",
-          "summary",
-          "risk_score"
-        ],
-        "title": "ScanResponse",
         "type": "object"
       },
       "app__api__routes__usage__UsageSummaryView": {
@@ -35221,10 +34834,15 @@
             "enum": [
               "file_write",
               "file_edit",
+              "prompt_submission",
+              "message",
               "shell_command",
               "network_request",
               "git_operation",
-              "tool_call"
+              "tool_call",
+              "agent_action",
+              "code_scan",
+              "scan_request"
             ],
             "title": "Action Type",
             "type": "string"
@@ -35479,180 +35097,21 @@
         "title": "ActionDecisionResponse",
         "type": "object"
       },
-      "app__models__action_guard__ActionGuardRequest": {
-        "properties": {
-          "action_type": {
-            "enum": [
-              "file_write",
-              "file_edit",
-              "shell_command",
-              "network_request",
-              "git_operation",
-              "tool_call"
-            ],
-            "title": "Action Type",
-            "type": "string"
-          },
-          "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
-          },
-          "content": {
-            "default": "",
-            "title": "Content",
-            "type": "string"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "target": {
-            "minLength": 1,
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target"
-        ],
-        "title": "ActionGuardRequest",
-        "type": "object"
-      },
-      "app__models__action_guard__ActionGuardResponse": {
-        "properties": {
-          "action_type": {
-            "enum": [
-              "file_write",
-              "file_edit",
-              "shell_command",
-              "network_request",
-              "git_operation",
-              "tool_call"
-            ],
-            "title": "Action Type",
-            "type": "string"
-          },
-          "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
-          },
-          "content": {
-            "title": "Content",
-            "type": "string"
-          },
-          "matched_patterns": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Matched Patterns",
-            "type": "array"
-          },
-          "reasons": {
-            "items": {
-              "$ref": "#/components/schemas/ActionReason"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "risk_score": {
-            "title": "Risk Score",
-            "type": "integer"
-          },
-          "scan_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scan Id"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "should_halt": {
-            "title": "Should Halt",
-            "type": "boolean"
-          },
-          "should_warn": {
-            "const": false,
-            "title": "Should Warn",
-            "type": "boolean"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          },
-          "verdict": {
-            "enum": [
-              "allow",
-              "block"
-            ],
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "verdict",
-          "scan_id",
-          "summary",
-          "risk_score",
-          "matched_patterns",
-          "target",
-          "content",
-          "should_halt",
-          "should_warn"
-        ],
-        "title": "ActionGuardResponse",
-        "type": "object"
-      },
       "app__models__action_guard__ActionPolicyResponse": {
         "properties": {
           "action_type": {
             "enum": [
               "file_write",
               "file_edit",
+              "prompt_submission",
+              "message",
               "shell_command",
               "network_request",
               "git_operation",
-              "tool_call"
+              "tool_call",
+              "agent_action",
+              "code_scan",
+              "scan_request"
             ],
             "title": "Action Type",
             "type": "string"
@@ -35731,1161 +35190,6 @@
           "should_warn"
         ],
         "title": "ActionPolicyResponse",
-        "type": "object"
-      },
-      "app__models__guard__ActionDecisionRequest": {
-        "properties": {
-          "action_type": {
-            "enum": [
-              "http_fetch",
-              "shell_command",
-              "tool_call",
-              "file_write",
-              "browser_open"
-            ],
-            "title": "Action Type",
-            "type": "string"
-          },
-          "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
-          },
-          "content": {
-            "default": "",
-            "title": "Content",
-            "type": "string"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "target": {
-            "minLength": 1,
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target"
-        ],
-        "title": "ActionDecisionRequest",
-        "type": "object"
-      },
-      "app__models__guard__ActionDecisionResponse": {
-        "properties": {
-          "action_type": {
-            "enum": [
-              "http_fetch",
-              "shell_command",
-              "tool_call",
-              "file_write",
-              "browser_open"
-            ],
-            "title": "Action Type",
-            "type": "string"
-          },
-          "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
-          },
-          "content": {
-            "title": "Content",
-            "type": "string"
-          },
-          "decision_source": {
-            "enum": [
-              "policy",
-              "scan",
-              "policy_and_scan"
-            ],
-            "title": "Decision Source",
-            "type": "string"
-          },
-          "matched_patterns": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Matched Patterns",
-            "type": "array"
-          },
-          "policy_mode": {
-            "enum": [
-              "allow",
-              "review",
-              "block"
-            ],
-            "title": "Policy Mode",
-            "type": "string"
-          },
-          "reasons": {
-            "items": {
-              "$ref": "#/components/schemas/ReasonItem"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "risk_score": {
-            "title": "Risk Score",
-            "type": "integer"
-          },
-          "scan_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scan Id"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "should_halt": {
-            "title": "Should Halt",
-            "type": "boolean"
-          },
-          "should_warn": {
-            "const": false,
-            "title": "Should Warn",
-            "type": "boolean"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          },
-          "verdict": {
-            "enum": [
-              "allow",
-              "block"
-            ],
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target",
-          "content",
-          "policy_mode",
-          "verdict",
-          "summary",
-          "risk_score",
-          "matched_patterns",
-          "scan_id",
-          "should_halt",
-          "should_warn",
-          "decision_source"
-        ],
-        "title": "ActionDecisionResponse",
-        "type": "object"
-      },
-      "app__models__guard__ActionPolicyRequest": {
-        "properties": {
-          "action_type": {
-            "enum": [
-              "http_fetch",
-              "shell_command",
-              "tool_call",
-              "file_write",
-              "browser_open"
-            ],
-            "title": "Action Type",
-            "type": "string"
-          },
-          "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
-          },
-          "content": {
-            "default": "",
-            "title": "Content",
-            "type": "string"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "target": {
-            "minLength": 1,
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target"
-        ],
-        "title": "ActionPolicyRequest",
-        "type": "object"
-      },
-      "app__models__guard__ActionPolicyResponse": {
-        "properties": {
-          "action_type": {
-            "enum": [
-              "http_fetch",
-              "shell_command",
-              "tool_call",
-              "file_write",
-              "browser_open"
-            ],
-            "title": "Action Type",
-            "type": "string"
-          },
-          "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
-          },
-          "policy_mode": {
-            "enum": [
-              "allow",
-              "review",
-              "block"
-            ],
-            "title": "Policy Mode",
-            "type": "string"
-          },
-          "reasons": {
-            "items": {
-              "$ref": "#/components/schemas/ReasonItem"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "should_halt": {
-            "title": "Should Halt",
-            "type": "boolean"
-          },
-          "should_warn": {
-            "const": false,
-            "title": "Should Warn",
-            "type": "boolean"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          },
-          "verdict": {
-            "enum": [
-              "allow",
-              "block"
-            ],
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target",
-          "policy_mode",
-          "verdict",
-          "summary",
-          "should_halt",
-          "should_warn"
-        ],
-        "title": "ActionPolicyResponse",
-        "type": "object"
-      },
-      "app__models__guard__GuardActionRequest": {
-        "properties": {
-          "action_type": {
-            "enum": [
-              "http_fetch",
-              "shell_command",
-              "tool_call",
-              "file_write",
-              "browser_open"
-            ],
-            "title": "Action Type",
-            "type": "string"
-          },
-          "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
-          },
-          "content": {
-            "default": "",
-            "title": "Content",
-            "type": "string"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "target": {
-            "minLength": 1,
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target"
-        ],
-        "title": "GuardActionRequest",
-        "type": "object"
-      },
-      "app__models__guard__GuardActionResponse": {
-        "properties": {
-          "action_type": {
-            "enum": [
-              "http_fetch",
-              "shell_command",
-              "tool_call",
-              "file_write",
-              "browser_open"
-            ],
-            "title": "Action Type",
-            "type": "string"
-          },
-          "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
-          },
-          "content": {
-            "title": "Content",
-            "type": "string"
-          },
-          "matched_patterns": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Matched Patterns",
-            "type": "array"
-          },
-          "reasons": {
-            "items": {
-              "$ref": "#/components/schemas/ReasonItem"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "risk_score": {
-            "title": "Risk Score",
-            "type": "integer"
-          },
-          "scan_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scan Id"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "should_halt": {
-            "title": "Should Halt",
-            "type": "boolean"
-          },
-          "should_warn": {
-            "const": false,
-            "title": "Should Warn",
-            "type": "boolean"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          },
-          "verdict": {
-            "enum": [
-              "allow",
-              "block"
-            ],
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target",
-          "content",
-          "verdict",
-          "summary",
-          "risk_score",
-          "matched_patterns",
-          "scan_id",
-          "should_halt",
-          "should_warn"
-        ],
-        "title": "GuardActionResponse",
-        "type": "object"
-      },
-      "app__models__guard_action__ActionDecisionResponse": {
-        "properties": {
-          "action_type": {
-            "title": "Action Type",
-            "type": "string"
-          },
-          "decision_source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decision Source"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "risk_score": {
-            "title": "Risk Score",
-            "type": "integer"
-          },
-          "should_halt": {
-            "title": "Should Halt",
-            "type": "boolean"
-          },
-          "should_warn": {
-            "const": false,
-            "title": "Should Warn",
-            "type": "boolean"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          },
-          "verdict": {
-            "enum": [
-              "allow",
-              "block"
-            ],
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target",
-          "verdict",
-          "risk_score",
-          "should_halt",
-          "should_warn"
-        ],
-        "title": "ActionDecisionResponse",
-        "type": "object"
-      },
-      "app__models__guard_action__ActionGuardRequest": {
-        "properties": {
-          "action_type": {
-            "title": "Action Type",
-            "type": "string"
-          },
-          "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
-          },
-          "content": {
-            "default": "",
-            "title": "Content",
-            "type": "string"
-          },
-          "file_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "File Path"
-          },
-          "risk_score": {
-            "default": 0,
-            "title": "Risk Score",
-            "type": "integer"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target"
-        ],
-        "title": "ActionGuardRequest",
-        "type": "object"
-      },
-      "app__models__guard_action__ActionGuardResponse": {
-        "properties": {
-          "action_type": {
-            "title": "Action Type",
-            "type": "string"
-          },
-          "policy_verdict": {
-            "enum": [
-              "allow",
-              "block"
-            ],
-            "title": "Policy Verdict",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "risk_score": {
-            "title": "Risk Score",
-            "type": "integer"
-          },
-          "should_halt": {
-            "title": "Should Halt",
-            "type": "boolean"
-          },
-          "should_warn": {
-            "const": false,
-            "title": "Should Warn",
-            "type": "boolean"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target",
-          "policy_verdict",
-          "risk_score",
-          "should_halt",
-          "should_warn"
-        ],
-        "title": "ActionGuardResponse",
-        "type": "object"
-      },
-      "app__models__guard_action__ActionPolicyResponse": {
-        "properties": {
-          "action_type": {
-            "title": "Action Type",
-            "type": "string"
-          },
-          "halted_by_boundary": {
-            "title": "Halted By Boundary",
-            "type": "boolean"
-          },
-          "policy_verdict": {
-            "enum": [
-              "allow",
-              "block"
-            ],
-            "title": "Policy Verdict",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "risk_score": {
-            "title": "Risk Score",
-            "type": "integer"
-          },
-          "should_execute": {
-            "title": "Should Execute",
-            "type": "boolean"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action_type",
-          "target",
-          "policy_verdict",
-          "risk_score",
-          "should_execute",
-          "halted_by_boundary"
-        ],
-        "title": "ActionPolicyResponse",
-        "type": "object"
-      },
-      "app__models__review_queue__ReviewActionRequest": {
-        "properties": {
-          "actor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Actor performing the review action.",
-            "title": "Actor"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional note for the review action.",
-            "title": "Note"
-          }
-        },
-        "title": "ReviewActionRequest",
-        "type": "object"
-      },
-      "app__models__review_queue__ReviewItemResponse": {
-        "properties": {
-          "actiontype": {
-            "title": "Actiontype",
-            "type": "string"
-          },
-          "adjustedriskscore": {
-            "title": "Adjustedriskscore",
-            "type": "integer"
-          },
-          "baseriskscore": {
-            "title": "Baseriskscore",
-            "type": "integer"
-          },
-          "createdat": {
-            "title": "Createdat",
-            "type": "string"
-          },
-          "filepath": {
-            "title": "Filepath",
-            "type": "string"
-          },
-          "hostilecontext": {
-            "additionalProperties": true,
-            "title": "Hostilecontext",
-            "type": "object"
-          },
-          "promptinjection": {
-            "additionalProperties": true,
-            "title": "Promptinjection",
-            "type": "object"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          },
-          "reasons": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "resolution": {
-            "enum": [
-              "allow",
-              "deny",
-              "quarantine",
-              "needsreview"
-            ],
-            "title": "Resolution",
-            "type": "string"
-          },
-          "reviewedat": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reviewedat"
-          },
-          "reviewedby": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reviewedby"
-          },
-          "reviewitemid": {
-            "title": "Reviewitemid",
-            "type": "string"
-          },
-          "reviewnote": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reviewnote"
-          },
-          "status": {
-            "enum": [
-              "pending",
-              "approved",
-              "rejected",
-              "quarantined"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "target": {
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "reviewitemid",
-          "status",
-          "resolution",
-          "actiontype",
-          "target",
-          "filepath",
-          "baseriskscore",
-          "adjustedriskscore",
-          "reason",
-          "createdat"
-        ],
-        "title": "ReviewItemResponse",
-        "type": "object"
-      },
-      "app__models__review_queue__ReviewQueueSummaryResponse": {
-        "properties": {
-          "approved": {
-            "title": "Approved",
-            "type": "integer"
-          },
-          "pending": {
-            "title": "Pending",
-            "type": "integer"
-          },
-          "quarantined": {
-            "title": "Quarantined",
-            "type": "integer"
-          },
-          "rejected": {
-            "title": "Rejected",
-            "type": "integer"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "total",
-          "pending",
-          "approved",
-          "rejected",
-          "quarantined"
-        ],
-        "title": "ReviewQueueSummaryResponse",
-        "type": "object"
-      },
-      "app__routes__integrations__compatibility__IntegrationCompatibilityResponse": {
-        "properties": {
-          "checks": {
-            "items": {
-              "$ref": "#/components/schemas/CompatibilityCheckView"
-            },
-            "title": "Checks",
-            "type": "array"
-          },
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "issues": {
-            "items": {
-              "$ref": "#/components/schemas/CompatibilityIssueView"
-            },
-            "title": "Issues",
-            "type": "array"
-          },
-          "service": {
-            "title": "Service",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "summary": {
-            "$ref": "#/components/schemas/CompatibilitySummaryView"
-          },
-          "target": {
-            "$ref": "#/components/schemas/CompatibilityTargetView"
-          },
-          "timestamp": {
-            "title": "Timestamp",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "service",
-          "timestamp",
-          "integration_id",
-          "target",
-          "summary"
-        ],
-        "title": "IntegrationCompatibilityResponse",
-        "type": "object"
-      },
-      "app__routes__integrations__observability__IntegrationObservabilityResponse": {
-        "properties": {
-          "alerts": {
-            "items": {
-              "$ref": "#/components/schemas/IntegrationAlertView"
-            },
-            "title": "Alerts",
-            "type": "array"
-          },
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/IntegrationEventView"
-            },
-            "title": "Events",
-            "type": "array"
-          },
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "metrics": {
-            "items": {
-              "$ref": "#/components/schemas/IntegrationMetricView"
-            },
-            "title": "Metrics",
-            "type": "array"
-          },
-          "service": {
-            "title": "Service",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "summary": {
-            "$ref": "#/components/schemas/IntegrationObservabilitySummaryView"
-          },
-          "timestamp": {
-            "title": "Timestamp",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "service",
-          "timestamp",
-          "integration_id",
-          "summary"
-        ],
-        "title": "IntegrationObservabilityResponse",
-        "type": "object"
-      },
-      "app__routes__integrations__readiness__IntegrationReadinessResponse": {
-        "properties": {
-          "checks": {
-            "items": {
-              "$ref": "#/components/schemas/ReadinessCheckView"
-            },
-            "title": "Checks",
-            "type": "array"
-          },
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "readiness": {
-            "$ref": "#/components/schemas/ReadinessSummaryView"
-          },
-          "service": {
-            "title": "Service",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "timestamp": {
-            "title": "Timestamp",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "service",
-          "timestamp",
-          "integration_id",
-          "readiness"
-        ],
-        "title": "IntegrationReadinessResponse",
-        "type": "object"
-      },
-      "app__routes__integrations__telemetry__IntegrationTelemetryResponse": {
-        "properties": {
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "metrics": {
-            "items": {
-              "$ref": "#/components/schemas/TelemetrySeriesView"
-            },
-            "title": "Metrics",
-            "type": "array"
-          },
-          "service": {
-            "title": "Service",
-            "type": "string"
-          },
-          "signals": {
-            "items": {
-              "$ref": "#/components/schemas/TelemetrySignalView"
-            },
-            "title": "Signals",
-            "type": "array"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "telemetry": {
-            "$ref": "#/components/schemas/TelemetrySummaryView"
-          },
-          "timestamp": {
-            "title": "Timestamp",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "service",
-          "timestamp",
-          "integration_id",
-          "telemetry",
-          "metrics",
-          "signals"
-        ],
-        "title": "IntegrationTelemetryResponse",
-        "type": "object"
-      },
-      "app__routes__integrations__verifier__IntegrationVerificationResponse": {
-        "properties": {
-          "adapter_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Adapter Version"
-          },
-          "checks": {
-            "items": {
-              "$ref": "#/components/schemas/VerificationCheckView"
-            },
-            "title": "Checks",
-            "type": "array"
-          },
-          "integration_id": {
-            "title": "Integration Id",
-            "type": "string"
-          },
-          "platform": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Platform"
-          },
-          "service": {
-            "title": "Service",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "timestamp": {
-            "title": "Timestamp",
-            "type": "string"
-          },
-          "verification": {
-            "$ref": "#/components/schemas/VerificationSummaryView"
-          }
-        },
-        "required": [
-          "status",
-          "service",
-          "timestamp",
-          "integration_id",
-          "verification",
-          "checks"
-        ],
-        "title": "IntegrationVerificationResponse",
         "type": "object"
       },
       "app__schemas__audit__AuditEventResponse": {
@@ -37168,224 +35472,6 @@
           "method"
         ],
         "title": "RequestContextResponse",
-        "type": "object"
-      },
-      "app__schemas__scan__ScanRequest": {
-        "properties": {
-          "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
-          },
-          "target_type": {
-            "enum": [
-              "prompt",
-              "github_repo",
-              "skill",
-              "archive",
-              "url",
-              "text",
-              "local_path"
-            ],
-            "title": "Target Type",
-            "type": "string"
-          },
-          "target_value": {
-            "maxLength": 5000,
-            "minLength": 1,
-            "title": "Target Value",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target_type",
-          "target_value"
-        ],
-        "title": "ScanRequest",
-        "type": "object"
-      },
-      "app__schemas__scan__ScanResponse": {
-        "properties": {
-          "checks_loaded": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Checks Loaded",
-            "type": "array"
-          },
-          "client_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Id"
-          },
-          "explanation": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Explanation"
-          },
-          "failed_checks": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Failed Checks",
-            "type": "array"
-          },
-          "matched_patterns": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Matched Patterns",
-            "type": "array"
-          },
-          "max_severity": {
-            "anyOf": [
-              {
-                "enum": [
-                  "low",
-                  "medium",
-                  "high",
-                  "critical"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Severity"
-          },
-          "primary_category": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Primary Category"
-          },
-          "quarantine_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quarantine Reason"
-          },
-          "review_status": {
-            "default": "none",
-            "enum": [
-              "none",
-              "pending",
-              "approved",
-              "rejected"
-            ],
-            "title": "Review Status",
-            "type": "string"
-          },
-          "risk_score": {
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Risk Score",
-            "type": "integer"
-          },
-          "risky_files": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Risky Files",
-            "type": "array"
-          },
-          "sandbox_lane": {
-            "default": "none",
-            "enum": [
-              "none",
-              "prompt_injection",
-              "code_execution",
-              "exfiltration",
-              "high_risk_misc"
-            ],
-            "title": "Sandbox Lane",
-            "type": "string"
-          },
-          "scan_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scan Id"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "target_type": {
-            "title": "Target Type",
-            "type": "string"
-          },
-          "target_value": {
-            "title": "Target Value",
-            "type": "string"
-          },
-          "timestamp": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Timestamp"
-          },
-          "untrusted": {
-            "default": false,
-            "title": "Untrusted",
-            "type": "boolean"
-          },
-          "verdict": {
-            "enum": [
-              "allow",
-              "block"
-            ],
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "verdict",
-          "summary",
-          "target_type",
-          "target_value",
-          "risk_score"
-        ],
-        "title": "ScanResponse",
         "type": "object"
       },
       "app__schemas__threat_detection__FeedRefreshRequest": {
@@ -39433,17 +37519,95 @@
     },
     "/api/audit/events": {
       "get": {
-        "operationId": "list_events_api_audit_events_get",
+        "operationId": "routes_audit_list_events",
         "parameters": [
           {
-            "description": "Maximum number of events to return.",
+            "in": "query",
+            "name": "actor_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Request Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "verdict",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Verdict"
+            }
+          },
+          {
+            "in": "query",
+            "name": "event_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Type"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
               "default": 100,
-              "description": "Maximum number of events to return.",
-              "maximum": 1000,
+              "maximum": 500,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
@@ -39455,7 +37619,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuditListResponse"
+                  "$ref": "#/components/schemas/AuditEventListResponse"
                 }
               }
             },
@@ -39477,18 +37641,19 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "List recent audit events from the audit log.",
+        "summary": "Routes List Audit Events",
         "tags": [
+          "api",
           "audit"
         ]
       },
       "post": {
-        "operationId": "audit_create_event",
+        "operationId": "routes_audit_create_event",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AuditEventCreatePayload"
+                "$ref": "#/components/schemas/AuditEventCreateRequest"
               }
             }
           },
@@ -39499,9 +37664,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Audit Create Event",
-                  "type": "object"
+                  "$ref": "#/components/schemas/app__api__routes__audit__AuditEventResponse"
                 }
               }
             },
@@ -39523,8 +37686,9 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Create Audit Event",
+        "summary": "Routes Create Audit Event",
         "tags": [
+          "api",
           "audit"
         ]
       }
@@ -43359,7 +41523,7 @@
     },
     "/api/billing/webhooks/stripe": {
       "post": {
-        "operationId": "stripe_webhook_legacy_alias_api_billing_webhooks_stripe_post",
+        "operationId": "stripe_webhook_api_alias_api_billing_webhooks_stripe_post",
         "responses": {
           "200": {
             "content": {
@@ -43370,7 +41534,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Stripe Webhook Legacy Alias",
+        "summary": "Stripe Webhook Api Alias",
         "tags": [
           "billing",
           "billing"
@@ -43945,7 +42109,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__api__routes__scan__GuardActionRequest"
+                "$ref": "#/components/schemas/GuardActionRequest"
               }
             }
           },
@@ -43956,7 +42120,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__api__routes__scan__GuardActionResponse"
+                  "$ref": "#/components/schemas/GuardActionResponse"
                 }
               }
             },
@@ -43986,7 +42150,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__api__routes__scan__GuardActionRequest"
+                "$ref": "#/components/schemas/GuardActionRequest"
               }
             }
           },
@@ -44027,7 +42191,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__api__routes__scan__GuardActionRequest"
+                "$ref": "#/components/schemas/GuardActionRequest"
               }
             }
           },
@@ -45546,6 +43710,11 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
         "summary": "Llamafirewall Integration Health",
         "tags": [
           "api",
@@ -45596,6 +43765,202 @@
           }
         ],
         "summary": "Llamafirewall Scan",
+        "tags": [
+          "api",
+          "llamafirewall"
+        ]
+      }
+    },
+    "/api/integrations/llamafirewall/scan/action": {
+      "post": {
+        "operationId": "llamafirewall_action_scan_api_integrations_llamafirewall_scan_action_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlamaFirewallAgentScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Llamafirewall Action Scan Api Integrations Llamafirewall Scan Action Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Llamafirewall Action Scan",
+        "tags": [
+          "api",
+          "llamafirewall"
+        ]
+      }
+    },
+    "/api/integrations/llamafirewall/scan/all": {
+      "post": {
+        "operationId": "llamafirewall_combined_scan_api_integrations_llamafirewall_scan_all_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlamaFirewallCombinedScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Llamafirewall Combined Scan Api Integrations Llamafirewall Scan All Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Llamafirewall Combined Scan",
+        "tags": [
+          "api",
+          "llamafirewall"
+        ]
+      }
+    },
+    "/api/integrations/llamafirewall/scan/code": {
+      "post": {
+        "operationId": "llamafirewall_code_scan_api_integrations_llamafirewall_scan_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlamaFirewallCodeScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Llamafirewall Code Scan Api Integrations Llamafirewall Scan Code Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Llamafirewall Code Scan",
+        "tags": [
+          "api",
+          "llamafirewall"
+        ]
+      }
+    },
+    "/api/integrations/llamafirewall/scan/prompt": {
+      "post": {
+        "operationId": "llamafirewall_prompt_scan_api_integrations_llamafirewall_scan_prompt_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlamaFirewallPromptScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Llamafirewall Prompt Scan Api Integrations Llamafirewall Scan Prompt Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Llamafirewall Prompt Scan",
         "tags": [
           "api",
           "llamafirewall"
@@ -47827,12 +46192,12 @@
     },
     "/api/scan/": {
       "post": {
-        "operationId": "scan_target_api_scan__post",
+        "operationId": "create_scan_api_scan__post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__api__routes__scan__ScanRequest"
+                "$ref": "#/components/schemas/ScanRequest"
               }
             }
           },
@@ -47843,7 +46208,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__api__routes__scan__ScanResponse"
+                  "$ref": "#/components/schemas/ScanResponse"
                 }
               }
             },
@@ -47860,10 +46225,12 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Scan Target",
-        "tags": [
-          "api"
-        ]
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Create Scan"
       }
     },
     "/api/scan/batch": {
@@ -53687,12 +52054,12 @@
     },
     "/guard/action": {
       "post": {
-        "operationId": "actionguard_guard_action_post",
+        "operationId": "guard_action_guard_action_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__api__actionguard__ActionGuardRequest"
+                "$ref": "#/components/schemas/ActionGuardRequest"
               }
             }
           },
@@ -53703,7 +52070,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__api__actionguard__ActionGuardResponse"
+                  "$ref": "#/components/schemas/ActionGuardResponse"
                 }
               }
             },
@@ -53725,20 +52092,17 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Guard a runtime action before execution with prompt injection awareness.",
-        "tags": [
-          "action-guard"
-        ]
+        "summary": "Guard Action"
       }
     },
     "/guard/action-decision": {
       "post": {
-        "operationId": "action_decision_legacy",
+        "operationId": "guard_action_decision",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__models__guard__ActionDecisionRequest"
+                "$ref": "#/components/schemas/ActionGuardRequest"
               }
             }
           },
@@ -53749,7 +52113,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__models__guard__ActionDecisionResponse"
+                  "$ref": "#/components/schemas/app__models__action_guard__ActionDecisionResponse"
                 }
               }
             },
@@ -53771,20 +52135,17 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Action Decision",
-        "tags": [
-          "guard"
-        ]
+        "summary": "Guard Action Decision"
       }
     },
     "/guard/action-policy": {
       "post": {
-        "operationId": "action_policy_legacy",
+        "operationId": "guard_action_policy",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__models__guard__ActionPolicyRequest"
+                "$ref": "#/components/schemas/ActionGuardRequest"
               }
             }
           },
@@ -53795,7 +52156,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__models__guard__ActionPolicyResponse"
+                  "$ref": "#/components/schemas/app__models__action_guard__ActionPolicyResponse"
                 }
               }
             },
@@ -53817,20 +52178,17 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Action Policy",
-        "tags": [
-          "guard"
-        ]
+        "summary": "Guard Action Policy"
       }
     },
     "/guard/action/decision": {
       "post": {
-        "operationId": "guard_action_decision_facade",
+        "operationId": "guard_action_decision_alias",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__models__guard_action__ActionGuardRequest"
+                "$ref": "#/components/schemas/ActionGuardRequest"
               }
             }
           },
@@ -53841,7 +52199,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__models__guard_action__ActionDecisionResponse"
+                  "$ref": "#/components/schemas/app__models__action_guard__ActionDecisionResponse"
                 }
               }
             },
@@ -53863,20 +52221,17 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Guard Action Decision",
-        "tags": [
-          "guard-action"
-        ]
+        "summary": "Guard Action Decision"
       }
     },
     "/guard/action/policy": {
       "post": {
-        "operationId": "guard_action_policy_facade",
+        "operationId": "guard_action_policy_alias",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__models__guard_action__ActionGuardRequest"
+                "$ref": "#/components/schemas/ActionGuardRequest"
               }
             }
           },
@@ -53887,7 +52242,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__models__guard_action__ActionPolicyResponse"
+                  "$ref": "#/components/schemas/app__models__action_guard__ActionPolicyResponse"
                 }
               }
             },
@@ -53909,10 +52264,7 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Guard Action Policy",
-        "tags": [
-          "guard-action"
-        ]
+        "summary": "Guard Action Policy"
       }
     },
     "/guard/audit/events": {
@@ -54332,7 +52684,7 @@
     },
     "/guard/execute": {
       "post": {
-        "operationId": "guarded_execute_action",
+        "operationId": "guarded_execute_guard_execute_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -54348,7 +52700,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ActionExecuteResult"
+                  "$ref": "#/components/schemas/ExecuteResponse"
                 }
               }
             },
@@ -54370,24 +52722,21 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Guarded Execute",
-        "tags": [
-          "guard"
-        ]
+        "summary": "Guarded Execute"
       }
     },
     "/guard/reviews": {
       "get": {
-        "operationId": "read_all_reviews_guard_reviews_get",
+        "operationId": "get_all_reviews_guard_reviews_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/app__models__review_queue__ReviewItemResponse"
+                    "$ref": "#/components/schemas/app__api__review_queue__ReviewItemResponse"
                   },
-                  "title": "Response Read All Reviews Guard Reviews Get",
+                  "title": "Response Get All Reviews Guard Reviews Get",
                   "type": "array"
                 }
               }
@@ -54400,7 +52749,7 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Read All Reviews",
+        "summary": "Get All Reviews",
         "tags": [
           "review-queue"
         ]
@@ -54408,16 +52757,16 @@
     },
     "/guard/reviews/pending": {
       "get": {
-        "operationId": "read_pending_reviews_guard_reviews_pending_get",
+        "operationId": "get_pending_reviews_guard_reviews_pending_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/app__models__review_queue__ReviewItemResponse"
+                    "$ref": "#/components/schemas/app__api__review_queue__ReviewItemResponse"
                   },
-                  "title": "Response Read Pending Reviews Guard Reviews Pending Get",
+                  "title": "Response Get Pending Reviews Guard Reviews Pending Get",
                   "type": "array"
                 }
               }
@@ -54430,7 +52779,7 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Read Pending Reviews",
+        "summary": "Get Pending Reviews",
         "tags": [
           "review-queue"
         ]
@@ -54438,13 +52787,13 @@
     },
     "/guard/reviews/summary": {
       "get": {
-        "operationId": "read_review_summary_guard_reviews_summary_get",
+        "operationId": "get_review_summary_guard_reviews_summary_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__models__review_queue__ReviewQueueSummaryResponse"
+                  "$ref": "#/components/schemas/app__api__review_queue__ReviewQueueSummaryResponse"
                 }
               }
             },
@@ -54456,7 +52805,7 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Read Review Summary",
+        "summary": "Get Review Summary",
         "tags": [
           "review-queue"
         ]
@@ -54464,7 +52813,7 @@
     },
     "/guard/reviews/{review_id}": {
       "get": {
-        "operationId": "read_review_guard_reviews__review_id__get",
+        "operationId": "get_review_guard_reviews__review_id__get",
         "parameters": [
           {
             "in": "path",
@@ -54481,7 +52830,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__models__review_queue__ReviewItemResponse"
+                  "$ref": "#/components/schemas/app__api__review_queue__ReviewItemResponse"
                 }
               }
             },
@@ -54503,7 +52852,7 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Read Review",
+        "summary": "Get Review",
         "tags": [
           "review-queue"
         ]
@@ -54511,7 +52860,7 @@
     },
     "/guard/reviews/{review_id}/approve": {
       "post": {
-        "operationId": "approve_review_guard_reviews__review_id__approve_post",
+        "operationId": "approve_review_item_guard_reviews__review_id__approve_post",
         "parameters": [
           {
             "in": "path",
@@ -54527,7 +52876,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__models__review_queue__ReviewActionRequest"
+                "$ref": "#/components/schemas/app__api__review_queue__ReviewActionRequest"
               }
             }
           },
@@ -54538,7 +52887,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__models__review_queue__ReviewItemResponse"
+                  "$ref": "#/components/schemas/app__api__review_queue__ReviewItemResponse"
                 }
               }
             },
@@ -54560,7 +52909,7 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Approve Review",
+        "summary": "Approve Review Item",
         "tags": [
           "review-queue"
         ]
@@ -54568,7 +52917,7 @@
     },
     "/guard/reviews/{review_id}/reject": {
       "post": {
-        "operationId": "reject_review_guard_reviews__review_id__reject_post",
+        "operationId": "reject_review_item_guard_reviews__review_id__reject_post",
         "parameters": [
           {
             "in": "path",
@@ -54584,7 +52933,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__models__review_queue__ReviewActionRequest"
+                "$ref": "#/components/schemas/app__api__review_queue__ReviewActionRequest"
               }
             }
           },
@@ -54595,7 +52944,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__models__review_queue__ReviewItemResponse"
+                  "$ref": "#/components/schemas/app__api__review_queue__ReviewItemResponse"
                 }
               }
             },
@@ -54617,7 +52966,7 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Reject Review",
+        "summary": "Reject Review Item",
         "tags": [
           "review-queue"
         ]
@@ -54729,11 +53078,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Health Readiness Health Readiness Get",
-                  "type": "object"
+                  "title": "Response Health Readiness Health Readiness Get"
                 }
               }
             },
@@ -56525,6 +54870,198 @@
         ]
       }
     },
+    "/integrations/llamafirewall/scan/action": {
+      "post": {
+        "operationId": "llamafirewall_action_scan_integrations_llamafirewall_scan_action_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlamaFirewallAgentScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Llamafirewall Action Scan Integrations Llamafirewall Scan Action Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Llamafirewall Action Scan",
+        "tags": [
+          "llamafirewall"
+        ]
+      }
+    },
+    "/integrations/llamafirewall/scan/all": {
+      "post": {
+        "operationId": "llamafirewall_combined_scan_integrations_llamafirewall_scan_all_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlamaFirewallCombinedScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Llamafirewall Combined Scan Integrations Llamafirewall Scan All Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Llamafirewall Combined Scan",
+        "tags": [
+          "llamafirewall"
+        ]
+      }
+    },
+    "/integrations/llamafirewall/scan/code": {
+      "post": {
+        "operationId": "llamafirewall_code_scan_integrations_llamafirewall_scan_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlamaFirewallCodeScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Llamafirewall Code Scan Integrations Llamafirewall Scan Code Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Llamafirewall Code Scan",
+        "tags": [
+          "llamafirewall"
+        ]
+      }
+    },
+    "/integrations/llamafirewall/scan/prompt": {
+      "post": {
+        "operationId": "llamafirewall_prompt_scan_integrations_llamafirewall_scan_prompt_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlamaFirewallPromptScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Llamafirewall Prompt Scan Integrations Llamafirewall Scan Prompt Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Llamafirewall Prompt Scan",
+        "tags": [
+          "llamafirewall"
+        ]
+      }
+    },
     "/integrations/llamafirewall/scan/summarize": {
       "post": {
         "operationId": "llamafirewall_scan_summarize_integrations_llamafirewall_scan_summarize_post",
@@ -56949,14 +55486,28 @@
     },
     "/integrations/{integration_id}/compatibility": {
       "get": {
-        "operationId": "get_integration_compatibility_integrations__integration_id__compatibility_get",
+        "operationId": "integrations_get_compatibility",
         "parameters": [
           {
             "in": "path",
             "name": "integration_id",
             "required": true,
             "schema": {
+              "maxLength": 255,
+              "minLength": 1,
               "title": "Integration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "production",
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Environment",
               "type": "string"
             }
           }
@@ -56966,7 +55517,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__api__integrations__IntegrationCompatibilityResponse"
+                  "$ref": "#/components/schemas/IntegrationCompatibilityResponse"
                 }
               }
             },
@@ -56983,9 +55534,14 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Integration Compatibility",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get integration compatibility report",
         "tags": [
-          "integrations"
+          "integration-compatibility"
         ]
       }
     },
@@ -57033,13 +55589,15 @@
     },
     "/integrations/{integration_id}/install": {
       "post": {
-        "operationId": "install_integration_route_integrations__integration_id__install_post",
+        "operationId": "install_integration_integrations__integration_id__install_post",
         "parameters": [
           {
             "in": "path",
             "name": "integration_id",
             "required": true,
             "schema": {
+              "maxLength": 255,
+              "minLength": 1,
               "title": "Integration Id",
               "type": "string"
             }
@@ -57057,7 +55615,7 @@
                     "type": "null"
                   }
                 ],
-                "title": "Payload"
+                "title": "Request"
               }
             }
           }
@@ -57089,9 +55647,9 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Install Integration Route",
+        "summary": "Install or provision an integration",
         "tags": [
-          "integrations"
+          "integration-installer"
         ]
       }
     },
@@ -57139,15 +55697,41 @@
     },
     "/integrations/{integration_id}/observability": {
       "get": {
-        "operationId": "get_integration_observability_integrations__integration_id__observability_get",
+        "operationId": "integrations_get_observability",
         "parameters": [
           {
             "in": "path",
             "name": "integration_id",
             "required": true,
             "schema": {
+              "maxLength": 255,
+              "minLength": 1,
               "title": "Integration Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "production",
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Environment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           }
         ],
@@ -57156,7 +55740,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__api__integrations__IntegrationObservabilityResponse"
+                  "$ref": "#/components/schemas/IntegrationObservabilityResponse"
                 }
               }
             },
@@ -57173,22 +55757,41 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Integration Observability",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get integration observability and telemetry",
         "tags": [
-          "integrations"
+          "integration-observability"
         ]
       }
     },
     "/integrations/{integration_id}/readiness": {
       "get": {
-        "operationId": "get_integration_readiness_integrations__integration_id__readiness_get",
+        "operationId": "integrations_get_readiness",
         "parameters": [
           {
             "in": "path",
             "name": "integration_id",
             "required": true,
             "schema": {
+              "maxLength": 255,
+              "minLength": 1,
               "title": "Integration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "production",
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Environment",
               "type": "string"
             }
           }
@@ -57198,7 +55801,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__api__integrations__IntegrationReadinessResponse"
+                  "$ref": "#/components/schemas/IntegrationReadinessResponse"
                 }
               }
             },
@@ -57215,22 +55818,41 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Integration Readiness",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get integration deployment readiness",
         "tags": [
-          "integrations"
+          "integration-readiness"
         ]
       }
     },
     "/integrations/{integration_id}/rollouts": {
       "get": {
-        "operationId": "get_integration_rollouts_integrations__integration_id__rollouts_get",
+        "operationId": "get_integration_rollout_integrations__integration_id__rollouts_get",
         "parameters": [
           {
             "in": "path",
             "name": "integration_id",
             "required": true,
             "schema": {
+              "maxLength": 255,
+              "minLength": 1,
               "title": "Integration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "production",
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Environment",
               "type": "string"
             }
           }
@@ -57240,7 +55862,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IntegrationRolloutsResponse"
+                  "$ref": "#/components/schemas/IntegrationRolloutResponse"
                 }
               }
             },
@@ -57257,21 +55879,28 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Integration Rollouts",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get integration rollout state",
         "tags": [
-          "integrations"
+          "integration-rollouts"
         ]
       }
     },
     "/integrations/{integration_id}/secrets": {
       "get": {
-        "operationId": "get_integration_secrets_integrations__integration_id__secrets_get",
+        "operationId": "list_integration_secrets_integrations__integration_id__secrets_get",
         "parameters": [
           {
             "in": "path",
             "name": "integration_id",
             "required": true,
             "schema": {
+              "maxLength": 255,
+              "minLength": 1,
               "title": "Integration Id",
               "type": "string"
             }
@@ -57282,7 +55911,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IntegrationSecretsResponse"
+                  "$ref": "#/components/schemas/SecretListResponse"
                 }
               }
             },
@@ -57299,9 +55928,14 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Integration Secrets",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "List Integration Secrets",
         "tags": [
-          "integrations"
+          "integration-secrets"
         ]
       },
       "post": {
@@ -57625,7 +56259,7 @@
     },
     "/integrations/{integration_id}/telemetry": {
       "get": {
-        "operationId": "get_integration_telemetry_integrations__integration_id__telemetry_get",
+        "operationId": "integrations_get_telemetry",
         "parameters": [
           {
             "in": "path",
@@ -57635,6 +56269,26 @@
               "title": "Integration Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "production",
+              "title": "Environment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": "24h",
+              "title": "Window",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -57642,7 +56296,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__api__integrations__IntegrationTelemetryResponse"
+                  "$ref": "#/components/schemas/IntegrationTelemetryResponse"
                 }
               }
             },
@@ -57659,7 +56313,12 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Integration Telemetry",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get integration telemetry and observability signals",
         "tags": [
           "integrations"
         ]
@@ -57667,7 +56326,7 @@
     },
     "/integrations/{integration_id}/verify": {
       "get": {
-        "operationId": "verify_integration_route_integrations__integration_id__verify_get",
+        "operationId": "verify_integration_integrations__integration_id__verify_get",
         "parameters": [
           {
             "in": "path",
@@ -57680,22 +56339,12 @@
           },
           {
             "in": "query",
-            "name": "strict",
+            "name": "deep",
             "required": false,
             "schema": {
               "default": false,
-              "title": "Strict",
+              "title": "Deep",
               "type": "boolean"
-            }
-          },
-          {
-            "in": "query",
-            "name": "requested_by",
-            "required": false,
-            "schema": {
-              "default": "system",
-              "title": "Requested By",
-              "type": "string"
             }
           }
         ],
@@ -57704,7 +56353,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__api__integrations__IntegrationVerificationResponse"
+                  "$ref": "#/components/schemas/IntegrationVerificationResponse"
                 }
               }
             },
@@ -57721,7 +56370,12 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Verify Integration Route",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Verify integration compatibility",
         "tags": [
           "integrations"
         ]
@@ -59235,7 +57889,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__api__actionpolicy__ActionPolicyRequest"
+                "$ref": "#/components/schemas/ActionPolicyRequest"
               }
             }
           },
@@ -60496,44 +59150,6 @@
         ]
       }
     },
-    "/return-gate/scan": {
-      "post": {
-        "operationId": "scan_return_output_return_gate_scan_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReturnGateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReturnGateScanResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Scan Return Output"
-      }
-    },
     "/return-gate/transform": {
       "post": {
         "operationId": "transform_return_output_return_gate_transform_post",
@@ -60646,7 +59262,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/app__schemas__scan__ScanRequest"
+                "$ref": "#/components/schemas/ScanRequest"
               }
             }
           },
@@ -60657,7 +59273,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__schemas__scan__ScanResponse"
+                  "$ref": "#/components/schemas/ScanResponse"
                 }
               }
             },
@@ -60996,8 +59612,7 @@
     },
     "/threat/detect": {
       "post": {
-        "description": "Single entry point for all IronClaw threat detection calls. Accepts a DetectionRequest with any combination of text, url, domain, hashes, or ioc_values. Runs the full ThreatDetectionEngine pipeline: observable extraction → IOC resolution → correlation signal generation → composite scoring → verdict (allow/block). Persists the result to threat_detections and emits telemetry asynchronously. BLOCK verdicts trigger the alert bridge.",
-        "operationId": "threat_detection_detect",
+        "operationId": "detect_threat_threat_detect_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -61017,10 +59632,7 @@
                 }
               }
             },
-            "description": "Detection completed — verdict in [allow, block]"
-          },
-          "400": {
-            "description": "Invalid request — no observable payload provided"
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -61031,9 +59643,6 @@
               }
             },
             "description": "Validation Error"
-          },
-          "500": {
-            "description": "Detection engine error"
           }
         },
         "security": [
@@ -61043,7 +59652,7 @@
         ],
         "summary": "Run threat detection on an event payload",
         "tags": [
-          "threat-detection-core"
+          "threat-detection"
         ]
       }
     },
@@ -61739,8 +60348,7 @@
     },
     "/threat/hunt": {
       "post": {
-        "description": "Sweeps the threat_detections history for matching IOC values, MITRE technique IDs, CVE identifiers, or risk families within an optional time window. Accepts a HuntQuery with any combination of hunt criteria. Returns a HuntResult with status, total_matches, and a list of HuntMatch objects. Telemetry is emitted and alert bridge triggered asynchronously on completion with matches.",
-        "operationId": "threat_hunt_run",
+        "operationId": "threat_hunt_threat_hunt_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -61760,10 +60368,7 @@
                 }
               }
             },
-            "description": "Hunt completed — status in [completed, failed]"
-          },
-          "400": {
-            "description": "Invalid request — no hunt criteria provided"
+            "description": "Successful Response"
           },
           "422": {
             "content": {
@@ -61774,9 +60379,6 @@
               }
             },
             "description": "Validation Error"
-          },
-          "500": {
-            "description": "Hunt service error"
           }
         },
         "security": [
@@ -61784,9 +60386,9 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Run a retrospective threat hunt",
+        "summary": "Submit a retrospective threat hunt query",
         "tags": [
-          "threat-hunt"
+          "threat-detection"
         ]
       }
     },

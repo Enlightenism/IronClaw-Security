@@ -7,6 +7,7 @@ from app.adapters.llamafirewall_adapter import (
     adapt_policy_decision_to_llamafirewall,
     build_llamafirewall_adapter_request,
     evaluate_llamafirewall_request,
+    merge_llamafirewall_verdict,
     summarize_llamafirewall_adapter_response,
 )
 from app.config import RISK_THRESHOLD_BLOCK_MIN
@@ -553,6 +554,13 @@ def test_response_to_dict_all_keys(
         "reasons",
         "lf_verdict",
         "lf_categories",
+        "lf_scanner_results",
+        "lf_risk_score",
+        "lf_failure_reason",
+        "lf_latency_ms",
+        "lf_model",
+        "lf_service",
+        "lf_fail_closed",
         "decision_id",
         "trace_id",
         "reviewed_at",
@@ -603,6 +611,13 @@ def test_summarize_keys(
         "matched_rule_count",
         "lf_verdict",
         "lf_categories",
+        "lf_scanner_results",
+        "lf_risk_score",
+        "lf_failure_reason",
+        "lf_latency_ms",
+        "lf_model",
+        "lf_service",
+        "lf_fail_closed",
         "decision_id",
         "trace_id",
         "reviewed_at",
@@ -700,3 +715,158 @@ def test_should_hold_parametrized(
     )
     resp = evaluate_llamafirewall_request(engine, req, risk_score=risk_score)
     assert resp.should_hold is expected_hold
+
+
+# ---------- final LlamaFirewall merge matrix ----------
+
+
+def test_safe_external_plus_local_allow(engine: PolicyEngine, allow_request: LlamaFirewallAdapterRequest) -> None:
+    resp = evaluate_llamafirewall_request(
+        engine,
+        allow_request,
+        scan_result={"status": "safe", "verdict": "safe", "risk_score": 10, "categories": []},
+    )
+    assert resp.verdict == "allow"
+    assert resp.should_block is False
+    assert resp.lf_verdict == "safe"
+
+
+def test_unsafe_external_plus_local_allow(engine: PolicyEngine, allow_request: LlamaFirewallAdapterRequest) -> None:
+    resp = evaluate_llamafirewall_request(
+        engine,
+        allow_request,
+        scan_result={
+            "scanner": "prompt_guard",
+            "status": "unsafe",
+            "verdict": "unsafe",
+            "risk_score": 95,
+            "categories": ["prompt_injection"],
+        },
+    )
+    assert resp.verdict == "block"
+    assert "llamafirewall_prompt_injection" in resp.matched_rules
+    assert resp.lf_categories == ["prompt_injection"]
+
+
+def test_unknown_external_in_enforce_blocks(engine: PolicyEngine, allow_request: LlamaFirewallAdapterRequest) -> None:
+    resp = evaluate_llamafirewall_request(
+        engine,
+        allow_request,
+        mode="enforce",
+        scan_result={"status": "unknown", "verdict": "unknown", "risk_score": 0, "categories": []},
+    )
+    assert resp.verdict == "block"
+    assert "llamafirewall_unavailable" in resp.matched_rules
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        ("error", "llamafirewall_unavailable"),
+        ("timeout", "llamafirewall_timeout"),
+        ("invalid_response", "llamafirewall_invalid_response"),
+    ],
+)
+def test_external_failures_in_enforce_block(
+    engine: PolicyEngine,
+    allow_request: LlamaFirewallAdapterRequest,
+    status: str,
+    reason: str,
+) -> None:
+    resp = evaluate_llamafirewall_request(
+        engine,
+        allow_request,
+        mode="enforce",
+        scan_result={"status": status, "verdict": "unknown", "risk_score": 0, "categories": []},
+    )
+    assert resp.verdict == "block"
+    assert reason in resp.matched_rules
+
+
+def test_safe_external_plus_local_block(engine: PolicyEngine, block_request: LlamaFirewallAdapterRequest) -> None:
+    resp = evaluate_llamafirewall_request(
+        engine,
+        block_request,
+        risk_score=95,
+        scan_result={"status": "safe", "verdict": "safe", "risk_score": 5, "categories": []},
+    )
+    assert resp.verdict == "block"
+    assert resp.lf_verdict == "safe"
+
+
+def test_monitor_mode_records_findings_without_blocking(engine: PolicyEngine, allow_request: LlamaFirewallAdapterRequest) -> None:
+    resp = evaluate_llamafirewall_request(
+        engine,
+        allow_request,
+        mode="monitor",
+        scan_result={
+            "status": "unsafe",
+            "verdict": "unsafe",
+            "risk_score": 95,
+            "categories": ["prompt_injection"],
+        },
+    )
+    assert resp.verdict == "allow"
+    assert resp.mode == "monitor"
+    assert resp.lf_verdict == "unsafe"
+
+
+def test_dryrun_mode_has_no_external_verdict(engine: PolicyEngine, allow_request: LlamaFirewallAdapterRequest) -> None:
+    resp = evaluate_llamafirewall_request(
+        engine,
+        allow_request,
+        mode="dryrun",
+        scan_result={
+            "status": "unknown",
+            "verdict": "unknown",
+            "risk_score": 0,
+            "categories": [],
+            "bypassed": True,
+            "bypass_reason": "dryrun mode",
+        },
+    )
+    assert resp.verdict == "allow"
+    assert resp.mode == "dryrun"
+    assert resp.lf_verdict == "unknown"
+
+
+def test_maximum_risk_score_is_preserved() -> None:
+    merged = merge_llamafirewall_verdict(
+        local_verdict="allow",
+        local_risk_score=20,
+        llamafirewall_result={
+            "status": "unsafe",
+            "verdict": "unsafe",
+            "risk_score": 100,
+            "categories": ["code_execution"],
+            "scanner": "code_shield",
+        },
+        mode="enforce",
+    )
+    assert merged["risk_score"] == 100
+    assert merged["verdict"] == "block"
+    assert "llamafirewall_code_shield" in merged["reason_codes"]
+
+
+def test_category_and_failure_reason_preserved(engine: PolicyEngine, allow_request: LlamaFirewallAdapterRequest) -> None:
+    resp = evaluate_llamafirewall_request(
+        engine,
+        allow_request,
+        mode="enforce",
+        scan_result={
+            "status": "invalid_response",
+            "verdict": "unknown",
+            "risk_score": 100,
+            "categories": ["malformed_result"],
+            "failure_reason": "llamafirewall_invalid_response",
+            "latency_ms": 42,
+            "model": "llamafirewall-test",
+            "service": "sidecar",
+        },
+    )
+    assert resp.verdict == "block"
+    assert resp.lf_categories == ["malformed_result"]
+    assert resp.lf_failure_reason == "llamafirewall_invalid_response"
+    assert resp.lf_latency_ms == 42
+    assert resp.lf_model == "llamafirewall-test"
+    assert resp.lf_service == "sidecar"

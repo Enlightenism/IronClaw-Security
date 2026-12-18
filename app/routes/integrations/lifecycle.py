@@ -340,6 +340,44 @@ def change_integration_state(
         metadata={},
     )
 
+    if integration_id.strip().lower() in {
+        "llamafirewall",
+        "integration-llamafirewall",
+    } and effective_request.desired_state.strip().lower() in {
+        "active",
+        "enabled",
+        "live",
+        "ready",
+    }:
+        try:
+            from app.core.settings import get_settings
+            from app.services.llamafirewall_service import get_llamafirewall_service
+
+            settings = get_settings()
+            if not settings.llamafirewall_enabled:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="LlamaFirewall is disabled; enable it before activation.",
+                )
+            if settings.llamafirewall_mode == "dryrun":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="LlamaFirewall dry-run mode cannot be promoted to active.",
+                )
+            health = get_llamafirewall_service().health()
+            if not health.get("reachable"):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="LlamaFirewall live readiness has not passed.",
+                )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="LlamaFirewall live readiness check failed.",
+            ) from exc
+
     result = _run_state_change(
         integration_id=integration_id.strip(),
         request=effective_request,

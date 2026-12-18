@@ -550,6 +550,57 @@ class TestPostTelemetryBatchSync:
         assert result.error == "rejected"
 
 
+class TestLlamaFirewallTelemetry:
+    def test_llamafirewall_allowed_event_persists(self, monkeypatch: pytest.MonkeyPatch, tmp_path):
+        from app.services import telemetry
+
+        monkeypatch.setattr(telemetry, "TELEMETRY_DIR", tmp_path)
+        monkeypatch.setattr(telemetry, "TELEMETRY_PATH", tmp_path / "telemetry_events.jsonl")
+        record = telemetry.append_llamafirewall_telemetry(
+            status="safe",
+            verdict="safe",
+            risk_score=4,
+            categories=["benign"],
+            latency_ms=12,
+            trace_id="trace-1",
+            scanner="prompt_guard",
+        )
+        assert record["event_type"] == "llamafirewall.allowed"
+        assert record["payload"]["risk_score"] == 4
+        assert record["payload"]["categories"] == ["benign"]
+        assert record["payload"]["latency_ms"] == 12
+        assert "trace-1" in str(record)
+
+    @pytest.mark.parametrize(
+        ("status", "verdict", "expected_type"),
+        [
+            ("unsafe", "unsafe", "llamafirewall.blocked"),
+            ("error", "unknown", "llamafirewall.failed"),
+            ("timeout", "unknown", "llamafirewall.timeout"),
+            ("unknown", "unknown", "llamafirewall.evaluated"),
+        ],
+    )
+    def test_llamafirewall_event_type_mapping(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path,
+        status: str,
+        verdict: str,
+        expected_type: str,
+    ):
+        from app.services import telemetry
+
+        monkeypatch.setattr(telemetry, "TELEMETRY_DIR", tmp_path)
+        monkeypatch.setattr(telemetry, "TELEMETRY_PATH", tmp_path / "telemetry_events.jsonl")
+        record = telemetry.append_llamafirewall_telemetry(
+            status=status,
+            verdict=verdict,
+            risk_score=100,
+            categories=["prompt_injection"],
+        )
+        assert record["event_type"] == expected_type
+
+
 # ─── post_telemetry_batch_async ───────────────────────────────────────────────
 
 

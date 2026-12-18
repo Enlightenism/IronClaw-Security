@@ -872,3 +872,44 @@ def test_install_claim_redeem_is_routed_under_api_prefix_in_production_app() -> 
     with TestClient(production_app) as client:
         response = client.post("/api/integrations/install-claims/redeem", json={})
     assert response.status_code == 422
+
+
+def test_llamafirewall_integration_health_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.settings import get_settings
+    from app.routes.integrations.health import router as health_router
+
+    monkeypatch.delenv("LLAMAFIREWALL_ENABLED", raising=False)
+    get_settings.cache_clear()
+    app = FastAPI()
+    app.include_router(health_router)
+    with TestClient(app) as test_client:
+        response = test_client.get("/integrations/health")
+
+    assert response.status_code == 200
+    data = response.json()
+    llama = next(item for item in data["integrations"] if item["integration_id"] == "integration-llamafirewall")
+    assert llama["status"] == "disabled"
+    assert llama["health"] == "disabled"
+
+
+def test_llamafirewall_integration_readiness_payload_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.settings import get_settings
+    from app.routes.integrations.readiness import router as readiness_router
+
+    monkeypatch.delenv("LLAMAFIREWALL_ENABLED", raising=False)
+    get_settings.cache_clear()
+    app = FastAPI()
+    app.include_router(readiness_router)
+    with TestClient(app) as test_client:
+        response = test_client.get(
+            "/integrations/integration-llamafirewall/readiness",
+            params={"environment": "test"},
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["integration_id"] == "integration-llamafirewall"
+    assert "readiness" in data
+    assert "checks" in data

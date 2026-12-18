@@ -8,6 +8,7 @@ import pytest
 from app.config import RISK_THRESHOLD_ALLOW_MAX
 from app.runtime import return_gate
 from app.runtime.return_gate import (
+    STAGE_LLAMAFIREWALL,
     STAGE_SANDBOX,
     STAGE_SECURITY_GATE,
     new_sandbox_id,
@@ -124,7 +125,15 @@ def test_metering_allows_when_units_applied(monkeypatch: pytest.MonkeyPatch) -> 
     assert _REAL_METERING_BLOCK("sandbox-meter-4", owner_key="owner-meter", units=1, install_key_id=None, program=None) is None
 
 
-def test_streaming_clean_chunk_is_allowed() -> None:
+def test_streaming_clean_chunk_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "app.services.llamafirewall_service.get_llamafirewall_service",
+        lambda: SimpleNamespace(
+            enabled=False,
+            mode="enforce",
+            fail_closed=True,
+        ),
+    )
     broker = _FakeBroker(_ALLOW_BROKER)
 
     decision = run_streaming_return_gate(
@@ -543,3 +552,87 @@ def test_telemetry_failure_does_not_change_verdict(monkeypatch: pytest.MonkeyPat
     decision = _run(_FakeBroker(_ALLOW_BROKER))
 
     assert decision.verdict == "allow"
+
+
+@pytest.mark.parametrize(
+    ("reason", "external_status"),
+    [
+        ("sidecar_unsafe_output", "unsafe"),
+        ("sidecar_unavailable", "error"),
+        ("sidecar_timeout", "timeout"),
+        ("sidecar_invalid_response", "invalid_response"),
+    ],
+)
+def test_external_return_scan_failures_use_llamafirewall_stage(
+    monkeypatch: pytest.MonkeyPatch,
+    telemetry: list[tuple[Any, Any]],
+    reason: str,
+    external_status: str,
+) -> None:
+    _set_scan(
+        monkeypatch,
+        ReturnScanResult(
+            verdict="block",
+            risk_score=100,
+            reasons=[reason],
+            external_status=external_status,
+            external_verdict="unknown" if external_status != "unsafe" else "unsafe",
+            external_risk_score=100,
+            external_latency_ms=42,
+        ),
+    )
+
+    decision = _run(_FakeBroker(_ALLOW_BROKER))
+
+    assert decision.verdict == "block"
+    assert decision.stage == STAGE_LLAMAFIREWALL
+    assert decision.reasons == [reason]
+    assert decision.external_status == external_status
+    assert decision.external_latency_ms == 42
+
+
+def test_monitor_external_finding_does_not_change_allow(
+    monkeypatch: pytest.MonkeyPatch,
+    telemetry: list[tuple[Any, Any]],
+) -> None:
+    _set_scan(
+        monkeypatch,
+        ReturnScanResult(
+            verdict="allow",
+            risk_score=95,
+            reasons=["sidecar_unsafe_output"],
+            external_status="unsafe",
+            external_verdict="unsafe",
+            external_risk_score=95,
+            external_categories=["prompt_injection"],
+        ),
+    )
+
+    decision = _run(_FakeBroker(_ALLOW_BROKER))
+
+    assert decision.verdict == "allow"
+    assert decision.external_status == "unsafe"
+    assert decision.external_categories == ["prompt_injection"]
+
+
+def test_full_return_meters_once_for_all_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    metering_calls: list[int] = []
+
+    def _metering(*args: Any, **kwargs: Any) -> None:
+        metering_calls.append(int(kwargs["units"]))
+        return None
+
+    monkeypatch.setattr(return_gate, "_metering_block", _metering)
+    _allow_scan(monkeypatch)
+
+    content = ("hello " * (return_gate.RETURN_WINDOW_CHARS // 6 + 2))[: return_gate.RETURN_WINDOW_CHARS + 1]
+    decision = run_return_gate(
+        platform="claude_code",
+        payload={"stdout": content},
+        content=content,
+        broker_client=_FakeBroker(_ALLOW_BROKER),
+        owner_key="owner-1",
+    )
+    assert decision.verdict == "allow"
+    assert len(metering_calls) == 1
+    assert metering_calls[0] == len(return_gate.split_return_windows(content))

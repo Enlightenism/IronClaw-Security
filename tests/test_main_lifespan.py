@@ -3,9 +3,9 @@ from __future__ import annotations
 import importlib
 import sys
 import threading
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -359,3 +359,152 @@ class TestLifespanGracefulNoop:
         with TestClient(app_instance, raise_server_exceptions=True) as client:
             resp = client.get("/health/readiness")
         assert resp.status_code == 200
+
+
+class TestLlamaFirewallLifespan:
+    def _settings(
+        self,
+        *,
+        enabled: bool,
+        required: bool,
+        mode: str = "enforce",
+        environment: str = "test",
+    ) -> Any:
+        return SimpleNamespace(
+            app_name="IronClaw-Security",
+            app_version="0.1.0",
+            app_host="127.0.0.1",
+            app_port=8000,
+            app_base_url="",
+            api_prefix="/api",
+            debug=False,
+            reload=False,
+            log_level="INFO",
+            structured_logging_enabled=True,
+            auth_required=True,
+            effective_auth_required=True,
+            allowed_origins="http://testserver",
+            cors_origins="http://testserver",
+            cors_allowed_methods="",
+            cors_allowed_headers="",
+            cors_expose_headers="",
+            cors_allow_credentials=None,
+            trusted_hosts="testserver,localhost,127.0.0.1",
+            enable_hsts=True,
+            content_security_policy="",
+            llamafirewall_enabled=enabled,
+            llamafirewall_required=required,
+            llamafirewall_mode=mode,
+            environment=environment,
+            llama_firewall_unused=None,
+        )
+
+    def test_disabled_lifespan_has_no_side_effect(self) -> None:
+        from app.main import create_app  # noqa: PLC0415
+
+        settings = self._settings(enabled=False, required=False)
+        service = SimpleNamespace(
+            health=lambda: {
+                "status": "disabled",
+                "enabled": False,
+                "reachable": False,
+            },
+        )
+
+        with (
+            patch("app.main.get_settings", return_value=settings),
+            patch(
+                "app.main._wait_for_sandbox_release_readiness",
+                new=AsyncMock(
+                    return_value={
+                        "ready": True,
+                        "reason": "sandbox_ready",
+                    },
+                ),
+            ),
+            patch(
+                "app.services.llamafirewall_service.get_llamafirewall_service",
+                return_value=service,
+            ),
+        ):
+            app_instance = create_app()
+            with TestClient(app_instance, raise_server_exceptions=True) as client:
+                assert client.get("/health").status_code == 200
+                assert app_instance.state.llamafirewall_ready is True
+
+    def test_optional_unavailable_does_not_block_startup(self) -> None:
+        from app.main import create_app  # noqa: PLC0415
+
+        settings = self._settings(
+            enabled=True,
+            required=False,
+            environment="production",
+        )
+        service = SimpleNamespace(
+            health=lambda: {
+                "status": "unavailable",
+                "enabled": True,
+                "reachable": False,
+            },
+        )
+
+        with (
+            patch("app.main.get_settings", return_value=settings),
+            patch(
+                "app.main._wait_for_sandbox_release_readiness",
+                new=AsyncMock(
+                    return_value={
+                        "ready": True,
+                        "reason": "sandbox_ready",
+                    },
+                ),
+            ),
+            patch(
+                "app.services.llamafirewall_service.get_llamafirewall_service",
+                return_value=service,
+            ),
+        ):
+            app_instance = create_app()
+            with TestClient(app_instance, raise_server_exceptions=True) as client:
+                assert client.get("/health").status_code == 200
+                assert app_instance.state.llamafirewall_ready is False
+
+    def test_required_unavailable_blocks_production_startup(self) -> None:
+        from app.main import create_app  # noqa: PLC0415
+
+        settings = self._settings(
+            enabled=True,
+            required=True,
+            environment="production",
+        )
+        service = SimpleNamespace(
+            health=lambda: {
+                "status": "unavailable",
+                "enabled": True,
+                "reachable": False,
+            },
+        )
+
+        with (
+            patch("app.main.get_settings", return_value=settings),
+            patch(
+                "app.main._wait_for_sandbox_release_readiness",
+                new=AsyncMock(
+                    return_value={
+                        "ready": True,
+                        "reason": "sandbox_ready",
+                    },
+                ),
+            ),
+            patch(
+                "app.services.llamafirewall_service.get_llamafirewall_service",
+                return_value=service,
+            ),
+        ):
+            app_instance = create_app()
+            with pytest.raises(
+                RuntimeError,
+                match="required LlamaFirewall sidecar",
+            ):
+                with TestClient(app_instance, raise_server_exceptions=True):
+                    pass

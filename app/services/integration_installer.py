@@ -95,6 +95,8 @@ class IntegrationInstallResult:
 
 def _requires_paid_install_key(record: IntegrationRecord) -> bool:
     slug = (record.slug or "").strip().lower()
+    if slug in {"llamafirewall"}:
+        return False
     if slug in _SECURITY_INSTALL_SLUGS:
         return True
     if bool(record.metadata.get("requires_paid_install_key")):
@@ -341,6 +343,48 @@ def _validate_paid_install_key_for_installation(*, record: IntegrationRecord, in
     )
 
 
+def _llamafirewall_live_readiness(record: IntegrationRecord) -> tuple[bool, dict[str, Any], str | None]:
+    if (record.slug or "").strip().lower() != "llamafirewall":
+        return True, {}, None
+
+    try:
+        from app.core.settings import get_settings
+
+        settings = get_settings()
+    except Exception:
+        return False, {"configuration_present": False}, "LlamaFirewall configuration could not be loaded"
+
+    if not settings.llamafirewall_enabled:
+        return True, {"enabled": False, "live_readiness": "disabled"}, None
+
+    missing = []
+    if not settings.llamafirewall_base_url:
+        missing.append("base_url")
+    if not settings.llamafirewall_api_key:
+        missing.append("api_key")
+    if missing:
+        return False, {"configuration_present": False, "missing": missing}, "LlamaFirewall configuration is incomplete"
+
+    try:
+        from app.services.llamafirewall_service import get_llamafirewall_service
+
+        health = get_llamafirewall_service().health()
+    except Exception:
+        health = {"status": "unavailable", "reachable": False}
+
+    if settings.llamafirewall_mode == "dryrun":
+        return True, {"enabled": True, "live_readiness": "dryrun", "reachable": False}, None
+
+    reachable = bool(health.get("reachable", False))
+    status_name = str(health.get("status") or "unavailable").lower()
+    if not reachable:
+        if settings.llamafirewall_required:
+            return False, {"configuration_present": True, "reachable": False, "status": status_name}, "LlamaFirewall sidecar is unavailable"
+        return True, {"configuration_present": True, "reachable": False, "status": status_name, "optional": True}, None
+
+    return True, {"configuration_present": True, "reachable": True, "status": "healthy"}, None
+
+
 def install_integration(
     registry: IntegrationRegistry,
     integration_id: str,
@@ -432,6 +476,35 @@ def install_integration(
             ),
         )
 
+    ready, readiness_metadata, readiness_error = _llamafirewall_live_readiness(record)
+    if (record.slug or "").strip().lower() == "llamafirewall":
+        steps.append(
+            InstallStepResult(
+                name="verify-sidecar-readiness",
+                state="installed" if ready else "failed",
+                message=("Verified LlamaFirewall sidecar readiness." if ready else (readiness_error or "LlamaFirewall readiness verification failed.")),
+                metadata=readiness_metadata,
+            ),
+        )
+        if not ready:
+            return IntegrationInstallResult(
+                integration_id=record.integration_id,
+                slug=record.slug,
+                status_before=status_before,
+                status_after="blocked",
+                installed=False,
+                command_name=record.command_name,
+                install_target=effective_target,
+                started_at=started_at,
+                completed_at=_utc_now(),
+                steps=steps,
+                metadata={
+                    **metadata,
+                    "llamafirewall_readiness": readiness_metadata,
+                    "live_readiness_passed": False,
+                },
+            )
+
     if dry_run:
         steps.append(
             InstallStepResult(
@@ -441,16 +514,29 @@ def install_integration(
             ),
         )
     else:
-        update_integration_status(registry, integration_id, "active")
-        status_after = "active"
-        installed = True
-        steps.append(
-            InstallStepResult(
-                name="apply-install",
-                state="installed",
-                message=f"Integration '{record.slug}' marked active.",
-            ),
-        )
+        llama_disabled = (record.slug or "").strip().lower() == "llamafirewall" and locals().get("readiness_metadata", {}).get("live_readiness") == "disabled"
+        if llama_disabled:
+            update_integration_status(registry, integration_id, "disabled")
+            status_after = "disabled"
+            installed = False
+            steps.append(
+                InstallStepResult(
+                    name="apply-install",
+                    state="skipped",
+                    message="LlamaFirewall remains disabled until configuration and live readiness pass.",
+                ),
+            )
+        else:
+            update_integration_status(registry, integration_id, "active")
+            status_after = "active"
+            installed = True
+            steps.append(
+                InstallStepResult(
+                    name="apply-install",
+                    state="installed",
+                    message=f"Integration '{record.slug}' marked active.",
+                ),
+            )
 
     completed_at = _utc_now()
     refreshed_record = get_integration(registry, integration_id) or record
@@ -494,6 +580,15 @@ def build_install_plan(record: IntegrationRecord) -> list[dict[str, Any]]:
                 "step": "validate-paid-install-key",
                 "description": "Validate a paid install key against the canonical install-key registry before activation.",
                 "install_key_required": True,
+            },
+        )
+
+    if (record.slug or "").strip().lower() == "llamafirewall":
+        steps.append(
+            {
+                "step": "verify-sidecar-readiness",
+                "description": "Verify LlamaFirewall configuration, authentication, and sidecar health before activation.",
+                "install_key_required": False,
             },
         )
 

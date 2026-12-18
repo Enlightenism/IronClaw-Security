@@ -110,6 +110,7 @@ class DeploymentReadinessService:
             self.check_persistence_health(),
             self.check_migration_readiness(),
             self.check_service_wiring(),
+            self.check_llamafirewall_readiness(),
         ]
 
         score = _score_from_checks(checks)
@@ -158,6 +159,83 @@ class DeploymentReadinessService:
             details={"app_attached": True, "settings_present": True},
         )
 
+    def check_llamafirewall_readiness(self) -> dict[str, Any]:
+        try:
+            from app.core.settings import get_settings
+
+            settings = get_settings()
+        except Exception:
+            return _coerce_check(
+                name="llamafirewall_readiness",
+                passed=False,
+                summary="LlamaFirewall settings could not be loaded.",
+                details={"configuration": "unavailable"},
+            )
+
+        enabled = bool(settings.llamafirewall_enabled)
+        required = bool(settings.llamafirewall_required)
+        if not enabled:
+            return _coerce_check(
+                name="llamafirewall_readiness",
+                passed=True,
+                status=_CHECK_STATUS_PASS,
+                summary="LlamaFirewall is disabled.",
+                details={"enabled": False, "required": required},
+            )
+
+        if settings.llamafirewall_mode == "dryrun":
+            return _coerce_check(
+                name="llamafirewall_readiness",
+                passed=True,
+                status=_CHECK_STATUS_WARN,
+                summary="LlamaFirewall is in dry-run mode.",
+                details={"enabled": True, "required": required, "mode": "dryrun"},
+            )
+
+        missing = []
+        if not settings.llamafirewall_base_url:
+            missing.append("configuration")
+        if not settings.llamafirewall_api_key:
+            missing.append("authentication")
+        if missing:
+            passed = not required
+            status = _CHECK_STATUS_WARN if passed else _CHECK_STATUS_FAIL
+            return _coerce_check(
+                name="llamafirewall_readiness",
+                passed=passed,
+                status=status,
+                summary="LlamaFirewall external-sidecar configuration is incomplete.",
+                details={"enabled": True, "required": required, "missing": missing},
+            )
+
+        try:
+            from app.services.llamafirewall_service import get_llamafirewall_service
+
+            health = get_llamafirewall_service().health()
+        except Exception:
+            health = {"status": "unavailable", "reachable": False}
+
+        reachable = bool(health.get("reachable", False))
+        status_name = str(health.get("status") or "unavailable").lower()
+        if reachable:
+            return _coerce_check(
+                name="llamafirewall_readiness",
+                passed=True,
+                status=_CHECK_STATUS_PASS,
+                summary="LlamaFirewall sidecar is reachable.",
+                details={"enabled": True, "required": required, "status": "healthy"},
+            )
+
+        passed = not required
+        status = _CHECK_STATUS_WARN if passed else _CHECK_STATUS_FAIL
+        return _coerce_check(
+            name="llamafirewall_readiness",
+            passed=passed,
+            status=status,
+            summary="LlamaFirewall sidecar is unreachable.",
+            details={"enabled": True, "required": required, "status": status_name},
+        )
+
     def check_service_wiring(self) -> dict[str, Any]:
         if self.app is None or getattr(self.app, "state", None) is None:
             return _coerce_check(
@@ -167,7 +245,15 @@ class DeploymentReadinessService:
             )
 
         state = self.app.state
-        missing = [name for name in self.expected_services if not hasattr(state, name)]
+        expected = list(self.expected_services)
+        try:
+            from app.core.settings import get_settings
+
+            if get_settings().llamafirewall_enabled:
+                expected.append("llamafirewall_service")
+        except Exception:
+            pass
+        missing = [name for name in expected if not hasattr(state, name)]
 
         if missing:
             return _coerce_check(
@@ -181,7 +267,7 @@ class DeploymentReadinessService:
             name="service_wiring",
             passed=True,
             summary="Required app services are wired.",
-            details={"services": list(self.expected_services)},
+            details={"services": expected},
         )
 
     def check_persistence_backend(self) -> dict[str, Any]:

@@ -182,6 +182,60 @@ def _build_prompt_guard_component() -> ComponentHealth:
     return ComponentHealth(name="prompt_guard", status=HealthStatus.ok, details=details)
 
 
+def _build_llamafirewall_component() -> ComponentHealth:
+    try:
+        settings = get_settings()
+        if not settings.llamafirewall_enabled:
+            return ComponentHealth(
+                name="llamafirewall",
+                status=HealthStatus.warn,
+                details={"status": "disabled", "enabled": False},
+            )
+
+        from app.services.llamafirewall_service import get_llamafirewall_service
+
+        service_health = get_llamafirewall_service().health()
+        raw_status = str(service_health.get("status") or "unavailable").lower()
+        reachable = bool(service_health.get("reachable", False))
+
+        if raw_status in {"ready", "healthy"} and reachable:
+            status = HealthStatus.ok
+            detail_status = "healthy"
+        elif raw_status in {"timeout"}:
+            status = HealthStatus.error
+            detail_status = "unavailable"
+        elif raw_status in {"degraded", "invalid_configuration", "unavailable"}:
+            status = HealthStatus.degraded
+            detail_status = "unavailable" if raw_status == "unavailable" else raw_status
+        else:
+            status = HealthStatus.warn
+            detail_status = raw_status
+
+        details: dict[str, Any] = {
+            "status": detail_status,
+            "reachable": reachable,
+            "mode": settings.llamafirewall_mode,
+            "required": settings.llamafirewall_required,
+        }
+        latency_ms = service_health.get("latency_ms")
+        if isinstance(latency_ms, int):
+            details["latency_ms"] = latency_ms
+        return ComponentHealth(
+            name="llamafirewall",
+            status=status,
+            details=details,
+        )
+    except Exception:
+        return ComponentHealth(
+            name="llamafirewall",
+            status=HealthStatus.error,
+            details={
+                "status": "unavailable",
+                "error": "llamafirewall_health_check_failed",
+            },
+        )
+
+
 @router.get("", response_model=HealthSnapshot)
 def read_compact_health() -> HealthSnapshot:
     """Authenticated compact health snapshot for operational dashboards.
@@ -196,6 +250,7 @@ def read_compact_health() -> HealthSnapshot:
         _build_return_gate_component(),
         _build_install_gate_component(),
         _build_prompt_guard_component(),
+        _build_llamafirewall_component(),
     ]
     overall_status = _resolve_overall_status(components)
 

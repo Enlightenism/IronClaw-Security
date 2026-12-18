@@ -138,11 +138,20 @@ def check_and_increment(
             )
 
     except Exception as exc:  # noqa: BLE001
-        _logger.error(
-            "rate_limiter: persistence error for key=%r: %s",
-            key,
-            exc,
-        )
+        try:
+            from app.core.settings import get_settings
+
+            settings = get_settings()
+            memory_mode = getattr(settings, "persistence_mode", "memory").strip().lower() == "memory"
+        except Exception:
+            memory_mode = False
+
+        if not memory_mode:
+            _logger.error(
+                "rate_limiter: persistence error for key=%r: %s",
+                key,
+                exc,
+            )
         return RateLimitResult(
             key=key,
             allowed=True,

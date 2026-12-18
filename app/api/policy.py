@@ -28,7 +28,7 @@ from app.schemas.policy import (
     PolicyStatus,
     PolicyUpdateRequest,
 )
-from app.services.guard import guard_text
+from app.services.prompt_service import analyze_text
 
 _log = logging.getLogger(__name__)
 
@@ -397,7 +397,7 @@ def guard_bundle(request: Request, body: GuardBundleRequest) -> GuardBundleRespo
             _log.error("policy.guard_bundle: engine error on field=%s: %s", field, exc)
             evaluation_failed = True
 
-    content_decisions = [guard_text(field, text) for field, text in sources.items()]
+    content_decisions = [analyze_text(field, text) for field, text in sources.items()]  # type: ignore[arg-type]
     content_blocked = any(d["verdict"] != "allow" for d in content_decisions)
 
     risk_score = max(
@@ -409,6 +409,11 @@ def guard_bundle(request: Request, body: GuardBundleRequest) -> GuardBundleRespo
     highest_verdict = "block" if should_halt else "allow"
     reasoning_parts = [v.reasoning for v in verdicts if v.reasoning]
     reasoning_parts.extend(f"{d['context_type']}: {d['summary']}" for d in content_decisions if d["verdict"] != "allow")
+    for decision in content_decisions:
+        external_status = decision.get("llamafirewall_status")
+        if external_status:
+            external_verdict = decision.get("llamafirewall_verdict")
+            reasoning_parts.append(f"{decision['context_type']}: llamafirewall_status={external_status} verdict={external_verdict}")
     if evaluation_failed:
         reasoning_parts.append("policy evaluation failed")
     elif not verdicts:

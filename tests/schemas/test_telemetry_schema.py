@@ -176,6 +176,18 @@ def test_telemetry_event_type_unknown_member():
     assert TelemetryEventType.UNKNOWN == TelemetryEventType("unknown")
 
 
+def test_telemetry_event_type_llamafirewall_group():
+    expected = {
+        TelemetryEventType.LLAMAFIREWALL_EVALUATED,
+        TelemetryEventType.LLAMAFIREWALL_ALLOWED,
+        TelemetryEventType.LLAMAFIREWALL_BLOCKED,
+        TelemetryEventType.LLAMAFIREWALL_FAILED,
+        TelemetryEventType.LLAMAFIREWALL_TIMEOUT,
+    }
+    actual = {event for event in TelemetryEventType if event.value.startswith("llamafirewall.")}
+    assert actual == expected
+
+
 @pytest.mark.parametrize("member", list(TelemetryEventType))
 def test_telemetry_event_type_all_round_trip(member):
     assert TelemetryEventType(member.value) == member

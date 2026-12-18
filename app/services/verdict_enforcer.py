@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from app.config import RISK_THRESHOLD_BLOCK_MIN
 from app.services.guard_security_brain import GuardSecurityDecision
@@ -42,6 +42,14 @@ class EnforcedVerdict(TypedDict):
     guard_decided_at: str | None
     # Enforcer stamp
     enforced_at: str
+    llamafirewall_status: NotRequired[str]
+    llamafirewall_mode: NotRequired[str]
+    llamafirewall_fail_closed: NotRequired[bool]
+    llamafirewall_verdict: NotRequired[str]
+    llamafirewall_risk_score: NotRequired[int]
+    llamafirewall_categories: NotRequired[list[str]]
+    llamafirewall_failure_reason: NotRequired[str | None]
+    llamafirewall_latency_ms: NotRequired[int | None]
 
 
 def _utc_now() -> str:
@@ -99,6 +107,14 @@ def enforce_verdict(
     reasons: list[dict[str, object]] | None = None,
     drift_report: dict[str, Any] | None = None,
     guard_decision: GuardSecurityDecision | None = None,
+    llamafirewall_status: str | None = None,
+    llamafirewall_mode: str | None = None,
+    llamafirewall_fail_closed: bool | None = None,
+    llamafirewall_verdict: str | None = None,
+    llamafirewall_risk_score: int | None = None,
+    llamafirewall_categories: list[str] | None = None,
+    llamafirewall_failure_reason: str | None = None,
+    llamafirewall_latency_ms: int | None = None,
 ) -> EnforcedVerdict:
     guard_telemetry = _extract_guard_telemetry(guard_decision)
 
@@ -131,7 +147,7 @@ def enforce_verdict(
     if final_verdict == "block":
         final_risk_score = max(final_risk_score, RISK_THRESHOLD_BLOCK_MIN)
 
-    return EnforcedVerdict(
+    result = EnforcedVerdict(
         action_type=action_type,
         target=target,
         content=content,
@@ -160,3 +176,20 @@ def enforce_verdict(
         guard_decided_at=guard_telemetry["guard_decided_at"],
         enforced_at=_utc_now(),
     )
+    if llamafirewall_status is not None:
+        result["llamafirewall_status"] = llamafirewall_status
+    if llamafirewall_mode is not None:
+        result["llamafirewall_mode"] = llamafirewall_mode
+    if llamafirewall_fail_closed is not None:
+        result["llamafirewall_fail_closed"] = llamafirewall_fail_closed
+    if llamafirewall_verdict is not None:
+        result["llamafirewall_verdict"] = llamafirewall_verdict
+    if llamafirewall_risk_score is not None:
+        result["llamafirewall_risk_score"] = llamafirewall_risk_score
+    if llamafirewall_categories is not None:
+        result["llamafirewall_categories"] = list(llamafirewall_categories)
+    if llamafirewall_failure_reason is not None:
+        result["llamafirewall_failure_reason"] = llamafirewall_failure_reason
+    if llamafirewall_latency_ms is not None:
+        result["llamafirewall_latency_ms"] = llamafirewall_latency_ms
+    return result

@@ -109,6 +109,20 @@ services:
       GUARD_THRESHOLD: "0.5"
 
       # -----------------------------------------------------------------------
+      # Optional private LlamaFirewall sidecar
+      # The sidecar has no host-published port and is reachable only via
+      # ironclaw_net. The service key is sourced only from env_file/secrets.
+      # -----------------------------------------------------------------------
+      LLAMAFIREWALL_ENABLED: "false"
+      LLAMAFIREWALL_MODE: "enforce"
+      LLAMAFIREWALL_REQUIRED: "false"
+      LLAMAFIREWALL_BASE_URL: "http://llamafirewall:8080"
+      LLAMAFIREWALL_TIMEOUT_MS: "10000"
+      LLAMAFIREWALL_MAX_KB: "512"
+      LLAMAFIREWALL_FAIL_CLOSED: "true"
+      LLAMAFIREWALL_SCANNERS: "prompt_guard,agent_alignment,code_shield"
+
+      # -----------------------------------------------------------------------
       # File storage paths (mapped to the ./data volume mount)
       # -----------------------------------------------------------------------
       REPORTS_DIR: "/app/data/reports"
@@ -155,6 +169,47 @@ services:
 
     networks:
       - ironclaw_net
+
+  llamafirewall:
+    build:
+      context: ./llamafirewall_service
+      dockerfile: Dockerfile
+    container_name: ironclaw-llamafirewall
+    restart: unless-stopped
+    init: true
+    environment:
+      LLAMAFIREWALL_SIDECAR_BIND_HOST: "0.0.0.0"
+      LLAMAFIREWALL_SIDECAR_PORT: "8080"
+      LLAMAFIREWALL_SIDECAR_TIMEOUT_MS: "10000"
+      LLAMAFIREWALL_SIDECAR_MAX_KB: "512"
+      LLAMAFIREWALL_SIDECAR_REQUIRE_MODELS: "false"
+    env_file:
+      - .env
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    expose:
+      - "8080"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import os,urllib.request; r=urllib.request.Request('http://127.0.0.1:8080/health',headers={'X-Internal-API-Key':os.environ.get('LLAMAFIREWALL_SIDECAR_API_KEY','')}); urllib.request.urlopen(r,timeout=4).read()\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    volumes:
+      - llamafirewall_models:/models:ro
+    networks:
+      - ironclaw_net
+
+volumes:
+  llamafirewall_models:
+    driver: local
 
 networks:
   ironclaw_net:

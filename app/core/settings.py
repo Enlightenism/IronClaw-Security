@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import functools
+import ipaddress
 import logging
 import os
+from typing import Annotated, Literal
 from urllib.parse import urlparse
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _logger = logging.getLogger(__name__)
 
@@ -36,6 +38,17 @@ _CANONICAL_TRUSTED_HOSTS = [
     "0.0.0.0",
     "testserver",
 ]
+
+LLAMAFIREWALL_MODES = ("enforce", "monitor", "dryrun")
+LLAMAFIREWALL_SCANNERS = (
+    "prompt_guard",
+    "agent_alignment",
+    "code_shield",
+)
+LLAMAFIREWALL_TIMEOUT_MIN_MS = 1000
+LLAMAFIREWALL_TIMEOUT_MAX_MS = 60000
+LLAMAFIREWALL_MAX_KB_MIN = 1
+LLAMAFIREWALL_MAX_KB_MAX = 4096
 
 
 def _require_env(name: str) -> str:
@@ -266,6 +279,76 @@ class Settings(BaseSettings):
     guard_threshold: float = Field(default=0.5, alias="GUARD_THRESHOLD")
 
     # ------------------------------------------------------------------
+    # LlamaFirewall sidecar
+    # ------------------------------------------------------------------
+    llamafirewall_enabled: bool = Field(
+        default=False,
+        alias="LLAMAFIREWALL_ENABLED",
+    )
+    llamafirewall_mode: Literal["enforce", "monitor", "dryrun"] = Field(
+        default="enforce",
+        alias="LLAMAFIREWALL_MODE",
+        validation_alias=AliasChoices(
+            "LLAMAFIREWALL_MODE",
+            "IRONCLAW_LLAMAFIREWALL_SCAN_MODE",
+        ),
+    )
+    llamafirewall_required: bool = Field(
+        default=False,
+        alias="LLAMAFIREWALL_REQUIRED",
+    )
+    llamafirewall_base_url: str = Field(
+        default="",
+        alias="LLAMAFIREWALL_BASE_URL",
+        validation_alias=AliasChoices(
+            "LLAMAFIREWALL_BASE_URL",
+            "IRONCLAW_LLAMAFIREWALL_BASE_URL",
+        ),
+    )
+    llamafirewall_api_key: str = Field(
+        default="",
+        alias="LLAMAFIREWALL_API_KEY",
+        exclude=True,
+        repr=False,
+        validation_alias=AliasChoices(
+            "LLAMAFIREWALL_API_KEY",
+            "IRONCLAW_LLAMAFIREWALL_API_KEY",
+        ),
+    )
+    llamafirewall_timeout_ms: int = Field(
+        default=10000,
+        alias="LLAMAFIREWALL_TIMEOUT_MS",
+        ge=LLAMAFIREWALL_TIMEOUT_MIN_MS,
+        le=LLAMAFIREWALL_TIMEOUT_MAX_MS,
+        validation_alias=AliasChoices(
+            "LLAMAFIREWALL_TIMEOUT_MS",
+            "IRONCLAW_LLAMAFIREWALL_TIMEOUT_MS",
+        ),
+    )
+    llamafirewall_max_kb: int = Field(
+        default=512,
+        alias="LLAMAFIREWALL_MAX_KB",
+        ge=LLAMAFIREWALL_MAX_KB_MIN,
+        le=LLAMAFIREWALL_MAX_KB_MAX,
+        validation_alias=AliasChoices(
+            "LLAMAFIREWALL_MAX_KB",
+            "IRONCLAW_LLAMAFIREWALL_MAX_KB",
+        ),
+    )
+    llamafirewall_fail_closed: bool = Field(
+        default=True,
+        alias="LLAMAFIREWALL_FAIL_CLOSED",
+    )
+    llamafirewall_scanners: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: list(LLAMAFIREWALL_SCANNERS),
+        alias="LLAMAFIREWALL_SCANNERS",
+        validation_alias=AliasChoices(
+            "LLAMAFIREWALL_SCANNERS",
+            "IRONCLAW_LLAMAFIREWALL_SCANNERS",
+        ),
+    )
+
+    # ------------------------------------------------------------------
     # OpenAI
     # ------------------------------------------------------------------
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
@@ -378,6 +461,112 @@ class Settings(BaseSettings):
         default="http://127.0.0.1:8010",
         alias="ENGINE_BASE_URL",
     )
+
+    # ------------------------------------------------------------------
+    # LlamaFirewall validation
+    # ------------------------------------------------------------------
+    @field_validator("llamafirewall_mode", mode="before")
+    @classmethod
+    def _validate_llamafirewall_mode(cls, value: object) -> str:
+        normalized = str(value).strip().lower() if value is not None else ""
+        if normalized not in LLAMAFIREWALL_MODES:
+            allowed = ", ".join(LLAMAFIREWALL_MODES)
+            raise ValueError(f"llamafirewall mode must be one of: {allowed}")
+        return normalized
+
+    @field_validator("llamafirewall_base_url", mode="before")
+    @classmethod
+    def _validate_llamafirewall_base_url(cls, value: object) -> str:
+        normalized = _normalize_string(value if isinstance(value, str) else str(value or ""))
+        if not normalized:
+            return ""
+
+        parsed = urlparse(normalized)
+        scheme = parsed.scheme.lower()
+        if scheme not in {"http", "https"}:
+            raise ValueError("llamafirewall base URL must use HTTP or HTTPS")
+        if not parsed.netloc:
+            raise ValueError("llamafirewall base URL must include a host")
+        if parsed.username or parsed.password:
+            raise ValueError("llamafirewall base URL must not include credentials")
+        if parsed.query or parsed.fragment:
+            raise ValueError("llamafirewall base URL must not include query or fragment data")
+
+        netloc = parsed.netloc.lower()
+        path = parsed.path.rstrip("/")
+        return f"{scheme}://{netloc}{path}"
+
+    @model_validator(mode="after")
+    def _validate_llamafirewall_private_http(self) -> Settings:
+        base_url = _normalize_string(self.llamafirewall_base_url)
+        if not base_url:
+            return self
+
+        parsed = urlparse(base_url)
+        scheme = parsed.scheme.lower()
+        if scheme == "https":
+            return self
+
+        if self.is_production:
+            raise ValueError(
+                "HTTP llamafirewall base URLs are only allowed for trusted private hosts in development",
+            )
+
+        host = (parsed.hostname or "").strip().strip("[]").lower()
+        if not host:
+            raise ValueError("llamafirewall base URL must include a host")
+
+        trusted_names = {
+            "localhost",
+            "127.0.0.1",
+            "0.0.0.0",
+            "testserver",
+            "host.docker.internal",
+            "llamafirewall",
+            "llama-firewall",
+            "llamafirewall-sidecar",
+        }
+        if host in trusted_names:
+            return self
+
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            if "." not in host:
+                return self
+            raise ValueError(
+                "HTTP llamafirewall base URLs are only allowed for trusted private hosts",
+            ) from None
+
+        if address.is_loopback or address.is_private or address.is_link_local:
+            return self
+
+        raise ValueError(
+            "HTTP llamafirewall base URLs are only allowed for trusted private hosts",
+        )
+
+    @field_validator("llamafirewall_scanners", mode="before")
+    @classmethod
+    def _validate_llamafirewall_scanners(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+
+        if isinstance(value, str):
+            items = [_strip_wrappers(item) for item in value.split(",")]
+        elif isinstance(value, (list, tuple, set)):
+            items = [_strip_wrappers(str(item)) for item in value]
+        else:
+            raise ValueError("llamafirewall scanners must be a list or comma-separated string")
+
+        normalized = _normalize_unique(items)
+        invalid = [item for item in normalized if item.lower() not in LLAMAFIREWALL_SCANNERS]
+        if invalid:
+            allowed = ", ".join(LLAMAFIREWALL_SCANNERS)
+            raise ValueError(
+                f"unsupported llamafirewall scanners: {', '.join(invalid)}; allowed: {allowed}",
+            )
+
+        return [item.lower() for item in normalized]
 
     # ------------------------------------------------------------------
     # Properties

@@ -42,13 +42,44 @@ async def integrations_health() -> IntegrationHealthResponse:
 
     integrations: list[dict[str, Any]] = []
     for record in records:
+        integration_id = getattr(record, "integration_id", None)
+        platform = getattr(record, "platform", None)
+        integration_status = getattr(record, "status", "unknown")
+        health = getattr(record, "health", "unknown")
+
+        if integration_id == "integration-llamafirewall" or str(platform).strip().lower() == "llamafirewall":
+            try:
+                from app.core.settings import get_settings
+                from app.services.llamafirewall_service import get_llamafirewall_service
+
+                settings = get_settings()
+                if not settings.llamafirewall_enabled:
+                    health = "disabled"
+                    integration_status = "disabled"
+                else:
+                    live_health = get_llamafirewall_service().health()
+                    raw_status = str(live_health.get("status") or "unavailable").lower()
+                    if raw_status in {"ready", "healthy"} and live_health.get("reachable"):
+                        health = "healthy"
+                        integration_status = "active"
+                    elif raw_status in {"dryrun"}:
+                        health = "degraded"
+                    elif raw_status in {"degraded", "invalid_configuration", "unavailable", "timeout"}:
+                        health = "unavailable"
+                        if settings.llamafirewall_required:
+                            integration_status = "failed"
+                    else:
+                        health = "degraded"
+            except Exception:
+                health = "unavailable"
+
         integrations.append(
             {
-                "integration_id": getattr(record, "integration_id", None),
+                "integration_id": integration_id,
                 "name": getattr(record, "name", None),
-                "platform": getattr(record, "platform", None),
-                "status": getattr(record, "status", "unknown"),
-                "health": getattr(record, "health", "unknown"),
+                "platform": platform,
+                "status": integration_status,
+                "health": health,
             }
         )
 

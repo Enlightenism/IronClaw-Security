@@ -156,6 +156,47 @@ def append_telemetry_event(
     return record
 
 
+def append_llamafirewall_telemetry(
+    *,
+    status: str,
+    verdict: str,
+    risk_score: int = 0,
+    categories: list[str] | None = None,
+    latency_ms: int | None = None,
+    trace_id: str | None = None,
+    scanner: str | None = None,
+) -> dict[str, Any]:
+    """Persist a normalized, secret-free LlamaFirewall telemetry event."""
+    normalized_status = str(status or "unknown").strip().lower()
+    normalized_verdict = str(verdict or "unknown").strip().lower()
+    if normalized_status == "timeout":
+        event_type = TelemetryEventType.LLAMAFIREWALL_TIMEOUT
+    elif normalized_status in {"error", "invalid_response"}:
+        event_type = TelemetryEventType.LLAMAFIREWALL_FAILED
+    elif normalized_status == "unsafe" or normalized_verdict == "unsafe":
+        event_type = TelemetryEventType.LLAMAFIREWALL_BLOCKED
+    elif normalized_status == "safe" or normalized_verdict == "safe":
+        event_type = TelemetryEventType.LLAMAFIREWALL_ALLOWED
+    else:
+        event_type = TelemetryEventType.LLAMAFIREWALL_EVALUATED
+
+    safe_risk = risk_score if isinstance(risk_score, int) and not isinstance(risk_score, bool) else 0
+    safe_risk = max(0, min(100, safe_risk))
+    safe_categories = [category.strip()[:128] for category in (categories or []) if isinstance(category, str) and category.strip()]
+    payload: dict[str, Any] = {
+        "status": normalized_status,
+        "verdict": normalized_verdict,
+        "risk_score": safe_risk,
+        "categories": list(dict.fromkeys(safe_categories)),
+        "latency_ms": latency_ms if isinstance(latency_ms, int) and latency_ms >= 0 else None,
+    }
+    if trace_id:
+        payload["trace_id"] = str(trace_id)[:128]
+    if scanner:
+        payload["scanner"] = str(scanner)[:64]
+    return append_telemetry_event(event_type, payload)
+
+
 def read_telemetry_events(
     limit: int = DEFAULT_READ_LIMIT,
     *,

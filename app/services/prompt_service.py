@@ -1,4 +1,4 @@
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from app.services.guard import guard_text
 
@@ -19,6 +19,13 @@ class GuardedText(TypedDict):
     should_warn: Literal[False]
     client_id: str | None
     session_id: str | None
+    llamafirewall_status: NotRequired[str]
+    llamafirewall_verdict: NotRequired[str]
+    llamafirewall_risk_score: NotRequired[int]
+    llamafirewall_categories: NotRequired[list[str]]
+    llamafirewall_failure_reason: NotRequired[str | None]
+    llamafirewall_latency_ms: NotRequired[int | None]
+    llamafirewall_fail_closed: NotRequired[bool]
 
 
 class PromptGuardBundle(TypedDict):
@@ -41,6 +48,81 @@ def _verdict_rank(verdict: VerdictType) -> int:
     return order[verdict]
 
 
+def _llamafirewall_reason(status: str) -> str:
+    if status == "timeout":
+        return "llamafirewall_timeout"
+    if status == "invalid_response":
+        return "llamafirewall_invalid_response"
+    if status == "unsafe":
+        return "llamafirewall_prompt_injection"
+    return "llamafirewall_unavailable"
+
+
+def _scan_llamafirewall_text(
+    text: str,
+    *,
+    context_type: ContextType,
+    client_id: str | None,
+    session_id: str | None,
+) -> dict[str, object] | None:
+    mode = "enforce"
+    try:
+        from app.services.llamafirewall_service import get_llamafirewall_service
+
+        service = get_llamafirewall_service()
+        mode = service.mode
+        if not service.enabled or service.mode == "dryrun":
+            return None
+        result = service.scan_prompt(
+            prompt=text,
+            agent_id=client_id,
+            session_id=session_id,
+            metadata={"context_type": context_type},
+        )
+        if result.get("bypassed", False):
+            return None
+
+        status = str(
+            result.get("status") or result.get("verdict") or "unknown",
+        ).lower()
+        verdict = str(result.get("verdict") or status).lower()
+        raw_risk = result.get("risk_score", 0)
+        if isinstance(raw_risk, bool) or not isinstance(raw_risk, (int, float)):
+            status = "invalid_response"
+            risk_score = 100
+        else:
+            risk_score = max(0, min(100, int(raw_risk)))
+
+        categories: list[str] = []
+        raw_categories = result.get("categories", [])
+        if isinstance(raw_categories, list):
+            categories = [category.strip() for category in raw_categories if isinstance(category, str) and category.strip()]
+
+        latency_ms = result.get("latency_ms")
+        failure_reason = result.get("failure_reason")
+        return {
+            "status": status,
+            "verdict": verdict if verdict in {"safe", "unsafe", "unknown"} else "unknown",
+            "risk_score": risk_score,
+            "categories": categories,
+            "failure_reason": str(failure_reason) if isinstance(failure_reason, str) else None,
+            "latency_ms": latency_ms if isinstance(latency_ms, int) else None,
+            "mode": service.mode,
+            "fail_closed": service.fail_closed,
+        }
+    except Exception:
+        return {
+            "status": "error",
+            "verdict": "unknown",
+            "risk_score": 100,
+            "categories": [],
+            "failure_reason": "llamafirewall_unavailable",
+            "latency_ms": None,
+            "mode": mode,
+            "fail_closed": True,
+        }
+
+
 def analyze_text(
     context_type: ContextType,
     text: str,
@@ -57,16 +139,54 @@ def analyze_text(
     decision = guard_text(context_type, text)
     verdict = decision["verdict"]
 
+    matched_patterns = list(decision["matched_patterns"])
+    risk_score = decision["risk_score"]
+    summary = decision["summary"]
+
+    external = _scan_llamafirewall_text(
+        text,
+        context_type=context_type,
+        client_id=client_id,
+        session_id=session_id,
+    )
+    external_status: str | None = None
+    if external is not None:
+        external_status = str(external["status"])
+        external_risk_score = int(external["risk_score"])
+        risk_score = max(risk_score, external_risk_score)
+        mode = str(external["mode"])
+
+        if (
+            mode == "enforce"
+            and external_status
+            in {
+                "unsafe",
+                "error",
+                "timeout",
+                "invalid_response",
+                "unknown",
+            }
+            and bool(external["fail_closed"])
+        ):
+            verdict = "block"
+
+        reason_code = _llamafirewall_reason(external_status)
+        if reason_code not in matched_patterns:
+            matched_patterns.append(reason_code)
+
+        if external_status != "safe":
+            summary = f"{summary} LlamaFirewall external status: {external_status}."
+
     should_halt = verdict == "block"
     should_warn: Literal[False] = False
 
-    return {
+    result: GuardedText = {
         "context_type": context_type,
         "verdict": verdict,
         "scan_id": decision.get("scan_id"),
-        "summary": decision["summary"],
-        "risk_score": decision["risk_score"],
-        "matched_patterns": decision["matched_patterns"],
+        "summary": summary,
+        "risk_score": risk_score,
+        "matched_patterns": matched_patterns,
         "original_text": text,
         "effective_text": text,
         "should_halt": should_halt,
@@ -74,6 +194,15 @@ def analyze_text(
         "client_id": client_id,
         "session_id": session_id,
     }
+    if external is not None:
+        result["llamafirewall_status"] = str(external["status"])
+        result["llamafirewall_verdict"] = str(external["verdict"])
+        result["llamafirewall_risk_score"] = int(external["risk_score"])
+        result["llamafirewall_categories"] = list(external["categories"])  # type: ignore[arg-type]
+        result["llamafirewall_failure_reason"] = external["failure_reason"]  # type: ignore[assignment]
+        result["llamafirewall_latency_ms"] = external["latency_ms"]  # type: ignore[assignment]
+        result["llamafirewall_fail_closed"] = bool(external["fail_closed"])  # type: ignore[assignment]
+    return result
 
 
 def analyze_prompt_bundle(

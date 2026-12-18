@@ -35,6 +35,7 @@ RETURN_WINDOW_OVERLAP_CHARS = 4_000
 STAGE_SECURITY_GATE = "security_gate"
 STAGE_SANDBOX = "sandbox"
 STAGE_METERING = "metering"
+STAGE_LLAMAFIREWALL = "llamafirewall"
 FAIL_CLOSED_RISK_SCORE = 100
 
 
@@ -46,6 +47,12 @@ class ReturnGateDecision:
     reasons: list[str] = field(default_factory=list)
     risk_score: int = 0
     released_text: str | None = None
+    external_status: str | None = None
+    external_verdict: str | None = None
+    external_risk_score: int | None = None
+    external_categories: list[str] = field(default_factory=list)
+    external_latency_ms: int | None = None
+    external_request_id: str | None = None
 
     @property
     def blocked(self) -> bool:
@@ -156,9 +163,20 @@ def _record_decision(
         "scan_internal_error",
         "invalid_response",
     }
+    service_failure_reasons = {
+        "sidecar_unavailable",
+        "sidecar_timeout",
+        "sidecar_invalid_response",
+    }
     timestamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     is_incomplete = decision.verdict == BLOCK_VERDICT and any(reason in incomplete_reasons for reason in decision.reasons)
-    category = "scan_incomplete" if is_incomplete else "detected_threat"
+    is_service_failure = decision.verdict == BLOCK_VERDICT and any(reason in service_failure_reasons for reason in decision.reasons)
+    if is_service_failure:
+        category = "service_failure"
+    elif is_incomplete:
+        category = "scan_incomplete"
+    else:
+        category = "detected_threat"
     severity = "critical" if is_incomplete else ("high" if decision.verdict == BLOCK_VERDICT else "low")
     threat_entry = {
         "category": category,
@@ -253,6 +271,12 @@ def run_return_gate(
             reasons=list(decision.reasons),
             risk_score=decision.risk_score,
             released_text=content,
+            external_status=decision.external_status,
+            external_verdict=decision.external_verdict,
+            external_risk_score=decision.external_risk_score,
+            external_categories=list(decision.external_categories),
+            external_latency_ms=decision.external_latency_ms,
+            external_request_id=decision.external_request_id,
         )
 
     _record_decision(
@@ -284,6 +308,12 @@ def run_streaming_return_gate(
     """Scan one streaming model-output window without changing full-return behavior."""
     sandbox_id = new_sandbox_id()
     windows = split_return_windows(content)
+    last_external_status: str | None = None
+    last_external_verdict: str | None = None
+    last_external_risk_score: int | None = None
+    last_external_categories: list[str] = []
+    last_external_latency_ms: int | None = None
+    last_external_request_id: str | None = None
 
     if owner_key:
         metering_decision = _metering_block(
@@ -333,11 +363,100 @@ def run_streaming_return_gate(
             )
             return sandbox_decision
 
+        try:
+            scan = scan_return(
+                {
+                    "source": "model_output",
+                    "model_output": window,
+                    "action_type": action_type,
+                },
+                content=window,
+                platform=platform,
+                action_type=action_type,
+                target=target,
+                client_id=client_id,
+                session_id=session_id,
+                sandbox_allowed=True,
+            )
+        except Exception:
+            logger.exception(
+                "streaming return gate security scan failed; blocking",
+                extra={"sandbox_id": sandbox_id, "window": index},
+            )
+            return _block(sandbox_id, STAGE_SECURITY_GATE, "return_scan_error")
+
+        last_external_status = scan.external_status
+        last_external_verdict = scan.external_verdict
+        last_external_risk_score = scan.external_risk_score
+        last_external_categories = list(scan.external_categories)
+        last_external_latency_ms = scan.external_latency_ms
+        last_external_request_id = scan.external_request_id
+
+        if scan.blocked:
+            external_reasons = {
+                "sidecar_unavailable",
+                "sidecar_timeout",
+                "sidecar_invalid_response",
+                "sidecar_unsafe_output",
+            }
+            stage = STAGE_LLAMAFIREWALL if any(reason in external_reasons for reason in scan.reasons) else STAGE_SECURITY_GATE
+            decision = ReturnGateDecision(
+                BLOCK_VERDICT,
+                sandbox_id,
+                stage,
+                scan.reasons,
+                scan.risk_score,
+                released_text=None,
+                external_status=scan.external_status,
+                external_verdict=scan.external_verdict,
+                external_risk_score=scan.external_risk_score,
+                external_categories=list(scan.external_categories),
+                external_latency_ms=scan.external_latency_ms,
+                external_request_id=scan.external_request_id,
+            )
+            _record_decision(
+                decision,
+                platform=platform,
+                agent_id=agent_id,
+                client_id=client_id,
+                session_id=session_id,
+                owner_key=owner_key,
+                install_key_id=install_key_id,
+            )
+            return decision
+
+        isolated_result = _sanitize_isolated_return(
+            sandbox_id=sandbox_id,
+            content=window,
+            payload={
+                "source": "model_output",
+                "model_output": window,
+                "action_type": action_type,
+            },
+        )
+        if isolated_result is not None:
+            _record_decision(
+                isolated_result,
+                platform=platform,
+                agent_id=agent_id,
+                client_id=client_id,
+                session_id=session_id,
+                owner_key=owner_key,
+                install_key_id=install_key_id,
+            )
+            return isolated_result
+
     decision = ReturnGateDecision(
         ALLOW_VERDICT,
         sandbox_id,
         STAGE_SANDBOX,
         released_text=content,
+        external_status=last_external_status,
+        external_verdict=last_external_verdict,
+        external_risk_score=last_external_risk_score,
+        external_categories=last_external_categories,
+        external_latency_ms=last_external_latency_ms,
+        external_request_id=last_external_request_id,
     )
     _record_decision(
         decision,
@@ -413,6 +532,13 @@ def _scan_windows(
     target: str,
     broker_client: SandboxBrokerClient | None,
 ) -> ReturnGateDecision:
+    last_external_status: str | None = None
+    last_external_verdict: str | None = None
+    last_external_risk_score: int | None = None
+    last_external_categories: list[str] = []
+    last_external_latency_ms: int | None = None
+    last_external_request_id: str | None = None
+
     for index, window in enumerate(windows):
         sandbox_decision = _sandbox_decision(
             sandbox_id,
@@ -442,13 +568,33 @@ def _scan_windows(
         except Exception:
             logger.exception("return gate security scan failed; blocking", extra={"sandbox_id": sandbox_id, "window": index})
             return _block(sandbox_id, STAGE_SECURITY_GATE, "return_scan_error")
+        last_external_status = scan.external_status
+        last_external_verdict = scan.external_verdict
+        last_external_risk_score = scan.external_risk_score
+        last_external_categories = list(scan.external_categories)
+        last_external_latency_ms = scan.external_latency_ms
+        last_external_request_id = scan.external_request_id
         if scan.blocked:
+            external_reasons = {
+                "sidecar_unavailable",
+                "sidecar_timeout",
+                "sidecar_invalid_response",
+                "sidecar_unsafe_output",
+            }
+            stage = STAGE_LLAMAFIREWALL if any(reason in external_reasons for reason in scan.reasons) else STAGE_SECURITY_GATE
             return ReturnGateDecision(
                 BLOCK_VERDICT,
                 sandbox_id,
-                STAGE_SECURITY_GATE,
+                stage,
                 scan.reasons,
                 scan.risk_score,
+                released_text=None,
+                external_status=last_external_status,
+                external_verdict=last_external_verdict,
+                external_risk_score=last_external_risk_score,
+                external_categories=last_external_categories,
+                external_latency_ms=last_external_latency_ms,
+                external_request_id=last_external_request_id,
             )
         isolated_result = _sanitize_isolated_return(
             sandbox_id=sandbox_id,
@@ -457,7 +603,17 @@ def _scan_windows(
         )
         if isolated_result is not None:
             return isolated_result
-    return ReturnGateDecision(ALLOW_VERDICT, sandbox_id, STAGE_SANDBOX)
+    return ReturnGateDecision(
+        ALLOW_VERDICT,
+        sandbox_id,
+        STAGE_SANDBOX,
+        external_status=last_external_status,
+        external_verdict=last_external_verdict,
+        external_risk_score=last_external_risk_score,
+        external_categories=last_external_categories,
+        external_latency_ms=last_external_latency_ms,
+        external_request_id=last_external_request_id,
+    )
 
 
 def _sandbox_decision(

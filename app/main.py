@@ -712,6 +712,77 @@ async def lifespan(app: FastAPI):
     _log.info("main.lifespan: startup begin")
 
     settings = get_settings()
+    llamafirewall_enabled = bool(getattr(settings, "llamafirewall_enabled", False))
+    llamafirewall_required = bool(getattr(settings, "llamafirewall_required", False))
+    llamafirewall_mode = str(getattr(settings, "llamafirewall_mode", "enforce")).lower()
+    environment = str(getattr(settings, "environment", "test")).strip().lower()
+    llamafirewall_service = None
+    llamafirewall_readiness: dict[str, Any] = {
+        "status": "disabled",
+        "enabled": False,
+        "reachable": False,
+        "required": llamafirewall_required,
+        "mode": llamafirewall_mode,
+        "reason": "llamafirewall_disabled",
+    }
+    app.state.llamafirewall_service = None
+    app.state.llamafirewall_health = llamafirewall_readiness
+    app.state.llamafirewall_ready = True
+
+    if llamafirewall_enabled:
+        try:
+            from app.services.llamafirewall_service import get_llamafirewall_service
+
+            llamafirewall_service = get_llamafirewall_service()
+            llamafirewall_health = llamafirewall_service.health()
+            llamafirewall_readiness = {
+                "status": llamafirewall_health.get("status", "unavailable"),
+                "enabled": True,
+                "reachable": bool(llamafirewall_health.get("reachable", False)),
+                "required": llamafirewall_required,
+                "mode": llamafirewall_mode,
+            }
+            app.state.llamafirewall_service = llamafirewall_service
+            app.state.llamafirewall_health = llamafirewall_health
+
+            if llamafirewall_mode == "dryrun":
+                app.state.llamafirewall_ready = True
+                _log.info("main.lifespan: LlamaFirewall dry-run mode ready")
+            elif llamafirewall_health.get("reachable", False):
+                app.state.llamafirewall_ready = True
+                _log.info("main.lifespan: LlamaFirewall sidecar ready")
+            elif llamafirewall_required and environment == "production":
+                app.state.llamafirewall_ready = False
+                raise RuntimeError(
+                    "Production startup blocked: required LlamaFirewall sidecar is unavailable.",
+                )
+            else:
+                app.state.llamafirewall_ready = False
+                _log.warning(
+                    "main.lifespan: optional LlamaFirewall sidecar unavailable: %s",
+                    llamafirewall_health.get("status", "unavailable"),
+                )
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            app.state.llamafirewall_service = None
+            app.state.llamafirewall_ready = False
+            app.state.llamafirewall_health = {
+                "status": "unavailable",
+                "enabled": True,
+                "reachable": False,
+                "required": llamafirewall_required,
+                "mode": llamafirewall_mode,
+                "reason": "llamafirewall_initialization_failed",
+            }
+            if llamafirewall_required and environment == "production":
+                raise RuntimeError(
+                    "Production startup blocked: LlamaFirewall configuration or health check failed.",
+                ) from exc
+            _log.warning("main.lifespan: LlamaFirewall startup check failed")
+    else:
+        app.state.llamafirewall_ready = True
+        _log.info("main.lifespan: LlamaFirewall integration disabled")
     sandbox_readiness = await _wait_for_sandbox_release_readiness()
     app.state.sandbox_release_ready = bool(sandbox_readiness["ready"])
     app.state.sandbox_release_readiness = sandbox_readiness
@@ -780,6 +851,20 @@ async def lifespan(app: FastAPI):
         _log.info("main.lifespan: shutdown begin")
 
         try:
+            from app.services.llamafirewall_service import reset_llamafirewall_service
+
+            reset_llamafirewall_service()
+            app.state.llamafirewall_service = None
+            app.state.llamafirewall_ready = False
+            app.state.llamafirewall_health = {
+                "status": "unavailable",
+                "enabled": bool(getattr(get_settings(), "llamafirewall_enabled", False)),
+                "reachable": False,
+            }
+        except Exception as exc:
+            _log.error("main.lifespan: LlamaFirewall shutdown failed: %s", exc)
+
+        try:
             _stop_remediation_scheduler()
         except Exception as exc:
             _log.error("main.lifespan: _stop_remediation_scheduler raised unexpectedly: %s", exc)
@@ -827,10 +912,12 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    app_name = str(getattr(settings, "app_name", "IronClaw-Security") or "IronClaw-Security")
+    app_version = str(getattr(settings, "app_version", "0.1.0") or "0.1.0")
 
     app = FastAPI(
-        title=settings.app_name,
-        version=settings.app_version,
+        title=app_name,
+        version=app_version,
         description="Local-first AI security API for prompt inspection, guarded execution, and protected runtime controls.",
         docs_url=None,
         redoc_url=None,

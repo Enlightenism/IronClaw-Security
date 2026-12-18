@@ -205,3 +205,26 @@ def test_each_integration_guard_mode_is_non_empty_string() -> None:
     for integration in registry["integrations"]:
         assert isinstance(integration["guardmode"], str)
         assert integration["guardmode"].strip()
+
+
+def test_canonical_registry_llamafirewall_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.settings import get_settings
+    from app.services.integration_registry import initialize_integration_registry
+
+    monkeypatch.delenv("LLAMAFIREWALL_ENABLED", raising=False)
+    get_settings.cache_clear()
+    registry = initialize_integration_registry()
+    from app.services.integration_registry import get_integration
+
+    llama = get_integration(registry, "integration-llamafirewall")
+
+    assert llama is not None
+    assert llama.status == "disabled"
+    assert llama.metadata["provider"] == "Meta PurpleLlama"
+    assert llama.metadata["private_service"] is True
+    assert llama.metadata["health_endpoint"] == "/integrations/llamafirewall/health"
+    assert set(llama.metadata["scanner_layers"]) == {
+        "prompt_guard",
+        "agent_alignment",
+        "code_shield",
+    }

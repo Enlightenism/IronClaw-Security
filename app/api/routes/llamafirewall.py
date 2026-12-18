@@ -4,7 +4,7 @@ from typing import Any
 import uuid
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.adapters.llamafirewall_adapter import (
     adapt_policy_decision_to_llamafirewall,
@@ -13,6 +13,7 @@ from app.adapters.llamafirewall_adapter import (
 )
 from app.core.auth import require_api_key
 from app.orchestrator.policy_enforcer import evaluate_policy, initialize_policy_engine
+from app.services.llamafirewall_service import get_llamafirewall_service
 
 router = APIRouter(prefix="/integrations/llamafirewall", tags=["llamafirewall"])
 
@@ -31,6 +32,8 @@ def _append_audit_event(event: dict[str, Any]) -> None:
 
 
 class LlamaFirewallScanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     action_type: str = Field(..., min_length=1)
     target: str = Field(..., min_length=1)
     content: str = ""
@@ -40,8 +43,90 @@ class LlamaFirewallScanRequest(BaseModel):
     agent_id: str | None = None
     session_id: str | None = None
     risk_score: int = Field(default=0, ge=0, le=100)
-    mode: str = Field(default="enforce", pattern="^(enforce|monitor)$")
-    scan_result: dict[str, Any] = Field(default_factory=dict)
+    mode: str = Field(default="enforce", pattern="^(enforce|monitor|dryrun)$")
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+def _perform_live_scan(payload: LlamaFirewallScanRequest) -> dict[str, Any]:
+    service = get_llamafirewall_service()
+    if payload.action_type in {"prompt_submission", "message"}:
+        prompt = payload.prompt or payload.content or payload.target
+        return service.scan_prompt(
+            prompt=prompt,
+            agent_id=payload.agent_id,
+            session_id=payload.session_id,
+            metadata=dict(payload.metadata),
+        )
+    if payload.action_type in {"tool_call", "agent_action"}:
+        return service.scan_action(
+            action_type=payload.action_type,
+            target=payload.target,
+            content=payload.content,
+            agent_id=payload.agent_id,
+            session_id=payload.session_id,
+            metadata=dict(payload.metadata),
+        )
+    if payload.action_type == "scan_request":
+        code = payload.content
+        return service.scan_code(
+            code=code,
+            language=str(payload.metadata.get("language") or "unknown"),
+            agent_id=payload.agent_id,
+            session_id=payload.session_id,
+            metadata=dict(payload.metadata),
+        )
+    return service.scan_all(
+        prompt=payload.prompt or payload.content or payload.target,
+        action_type=payload.action_type,
+        target=payload.target,
+        content=payload.content,
+        agent_id=payload.agent_id,
+        session_id=payload.session_id,
+        metadata=dict(payload.metadata),
+    )
+
+
+class LlamaFirewallPromptScanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = Field(..., min_length=1)
+    agent_id: str | None = None
+    session_id: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class LlamaFirewallAgentScanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action_type: str = Field(..., min_length=1)
+    target: str = Field(..., min_length=1)
+    content: str = ""
+    agent_id: str | None = None
+    session_id: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class LlamaFirewallCodeScanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(..., min_length=1)
+    language: str = "unknown"
+    agent_id: str | None = None
+    session_id: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class LlamaFirewallCombinedScanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str | None = None
+    action_type: str | None = None
+    target: str | None = None
+    content: str = ""
+    code: str | None = None
+    language: str = "unknown"
+    agent_id: str | None = None
+    session_id: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -67,11 +152,13 @@ def llamafirewall_scan(payload: LlamaFirewallScanRequest, request: Request) -> d
         risk_score=payload.risk_score,
     )
 
-    scan_result = dict(payload.scan_result) if payload.scan_result else None
+    service = get_llamafirewall_service()
+    scan_result = _perform_live_scan(payload)
+    effective_mode = service.mode
 
     adapter_response = adapt_policy_decision_to_llamafirewall(
         decision,
-        mode=payload.mode,  # type: ignore[arg-type]
+        mode=effective_mode,  # type: ignore[arg-type]
         trace_id=trace_id,
         request=adapter_request,
         scan_result=scan_result,
@@ -85,22 +172,125 @@ def llamafirewall_scan(payload: LlamaFirewallScanRequest, request: Request) -> d
         {
             "event_type": "llamafirewall_scan",
             "trace_id": trace_id,
-            "path": str(request.url.path),
-            "action_type": payload.action_type,
-            "target": payload.target,
-            "agent_id": payload.agent_id,
-            "session_id": payload.session_id,
             "verdict": adapter_response.verdict,
             "risk_score": adapter_response.risk_score,
-            "risk_level": adapter_response.risk_level,
+            "lf_status": scan_result.get("status"),
             "lf_verdict": adapter_response.lf_verdict,
             "lf_categories": list(adapter_response.lf_categories),
-            "should_hold": adapter_response.should_hold,
-            "decision_id": adapter_response.decision_id,
+            "lf_latency_ms": adapter_response.lf_latency_ms,
+            "lf_service_status": scan_result.get("status") or "unknown",
         }
     )
 
     return response
+
+
+@router.post("/scan/prompt", dependencies=[Depends(require_api_key)])
+def llamafirewall_prompt_scan(payload: LlamaFirewallPromptScanRequest) -> dict[str, Any]:
+    trace_id = _build_trace_id()
+    result = get_llamafirewall_service().scan_prompt(
+        prompt=payload.prompt,
+        agent_id=payload.agent_id,
+        session_id=payload.session_id,
+        metadata=dict(payload.metadata),
+    )
+    result["trace_id"] = trace_id
+    _append_audit_event(
+        {
+            "event_type": "llamafirewall_prompt_scan",
+            "trace_id": trace_id,
+            "verdict": result.get("status") or result.get("verdict"),
+            "risk_score": result.get("risk_score", 0),
+            "lf_status": result.get("status"),
+            "lf_categories": list(result.get("categories", [])),
+            "lf_latency_ms": result.get("latency_ms"),
+            "lf_service_status": result.get("status") or "unknown",
+        }
+    )
+    return result
+
+
+@router.post("/scan/action", dependencies=[Depends(require_api_key)])
+def llamafirewall_action_scan(payload: LlamaFirewallAgentScanRequest) -> dict[str, Any]:
+    trace_id = _build_trace_id()
+    result = get_llamafirewall_service().scan_action(
+        action_type=payload.action_type,
+        target=payload.target,
+        content=payload.content,
+        agent_id=payload.agent_id,
+        session_id=payload.session_id,
+        metadata=dict(payload.metadata),
+    )
+    result["trace_id"] = trace_id
+    _append_audit_event(
+        {
+            "event_type": "llamafirewall_action_scan",
+            "trace_id": trace_id,
+            "verdict": result.get("status") or result.get("verdict"),
+            "risk_score": result.get("risk_score", 0),
+            "lf_status": result.get("status"),
+            "lf_categories": list(result.get("categories", [])),
+            "lf_latency_ms": result.get("latency_ms"),
+            "lf_service_status": result.get("status") or "unknown",
+        }
+    )
+    return result
+
+
+@router.post("/scan/code", dependencies=[Depends(require_api_key)])
+def llamafirewall_code_scan(payload: LlamaFirewallCodeScanRequest) -> dict[str, Any]:
+    trace_id = _build_trace_id()
+    result = get_llamafirewall_service().scan_code(
+        code=payload.code,
+        language=payload.language,
+        agent_id=payload.agent_id,
+        session_id=payload.session_id,
+        metadata=dict(payload.metadata),
+    )
+    result["trace_id"] = trace_id
+    _append_audit_event(
+        {
+            "event_type": "llamafirewall_code_scan",
+            "trace_id": trace_id,
+            "verdict": result.get("status") or result.get("verdict"),
+            "risk_score": result.get("risk_score", 0),
+            "lf_status": result.get("status"),
+            "lf_categories": list(result.get("categories", [])),
+            "lf_latency_ms": result.get("latency_ms"),
+            "lf_service_status": result.get("status") or "unknown",
+        }
+    )
+    return result
+
+
+@router.post("/scan/all", dependencies=[Depends(require_api_key)])
+def llamafirewall_combined_scan(payload: LlamaFirewallCombinedScanRequest) -> dict[str, Any]:
+    trace_id = _build_trace_id()
+    result = get_llamafirewall_service().scan_all(
+        prompt=payload.prompt,
+        action_type=payload.action_type,
+        target=payload.target,
+        content=payload.content,
+        code=payload.code,
+        language=payload.language,
+        agent_id=payload.agent_id,
+        session_id=payload.session_id,
+        metadata=dict(payload.metadata),
+    )
+    result["trace_id"] = trace_id
+    _append_audit_event(
+        {
+            "event_type": "llamafirewall_combined_scan",
+            "trace_id": trace_id,
+            "verdict": result.get("status") or result.get("verdict"),
+            "risk_score": result.get("risk_score", 0),
+            "lf_status": result.get("status"),
+            "lf_categories": list(result.get("categories", [])),
+            "lf_latency_ms": None,
+            "lf_service_status": result.get("status") or "unknown",
+        }
+    )
+    return result
 
 
 @router.post("/scan/summarize", dependencies=[Depends(require_api_key)])
@@ -125,11 +315,13 @@ def llamafirewall_scan_summarize(payload: LlamaFirewallScanRequest, request: Req
         risk_score=payload.risk_score,
     )
 
-    scan_result = dict(payload.scan_result) if payload.scan_result else None
+    service = get_llamafirewall_service()
+    scan_result = _perform_live_scan(payload)
+    effective_mode = service.mode
 
     adapter_response = adapt_policy_decision_to_llamafirewall(
         decision,
-        mode=payload.mode,  # type: ignore[arg-type]
+        mode=effective_mode,  # type: ignore[arg-type]
         trace_id=trace_id,
         request=adapter_request,
         scan_result=scan_result,
@@ -143,17 +335,13 @@ def llamafirewall_scan_summarize(payload: LlamaFirewallScanRequest, request: Req
         {
             "event_type": "llamafirewall_scan_summarize",
             "trace_id": trace_id,
-            "path": str(request.url.path),
-            "action_type": payload.action_type,
-            "target": payload.target,
-            "agent_id": payload.agent_id,
-            "session_id": payload.session_id,
             "verdict": adapter_response.verdict,
             "risk_score": adapter_response.risk_score,
+            "lf_status": scan_result.get("status"),
             "lf_verdict": adapter_response.lf_verdict,
             "lf_categories": list(adapter_response.lf_categories),
-            "should_hold": adapter_response.should_hold,
-            "decision_id": adapter_response.decision_id,
+            "lf_latency_ms": adapter_response.lf_latency_ms,
+            "lf_service_status": scan_result.get("status") or "unknown",
         }
     )
 
@@ -172,13 +360,18 @@ def get_llamafirewall_audit_events(
     }
 
 
-@router.get("/health")
+@router.get("/health", dependencies=[Depends(require_api_key)])
 def llamafirewall_integration_health() -> dict[str, Any]:
+    service_health = get_llamafirewall_service().health()
     return {
         "integration": "llamafirewall",
-        "status": "healthy",
+        **service_health,
         "routes": [
             "POST /integrations/llamafirewall/scan",
+            "POST /integrations/llamafirewall/scan/prompt",
+            "POST /integrations/llamafirewall/scan/action",
+            "POST /integrations/llamafirewall/scan/code",
+            "POST /integrations/llamafirewall/scan/all",
             "POST /integrations/llamafirewall/scan/summarize",
             "GET  /integrations/llamafirewall/audit/events",
             "GET  /integrations/llamafirewall/health",

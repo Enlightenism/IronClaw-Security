@@ -15,6 +15,24 @@ services:
         value: "true"
       - key: GUARD_ENABLED
         value: "true"
+      - key: LLAMAFIREWALL_ENABLED
+        value: "false"
+      - key: LLAMAFIREWALL_MODE
+        value: enforce
+      - key: LLAMAFIREWALL_REQUIRED
+        value: "false"
+      - key: LLAMAFIREWALL_TIMEOUT_MS
+        value: "10000"
+      - key: LLAMAFIREWALL_MAX_KB
+        value: "512"
+      - key: LLAMAFIREWALL_FAIL_CLOSED
+        value: "true"
+      - key: LLAMAFIREWALL_SCANNERS
+        value: prompt_guard,agent_alignment,code_shield
+      - key: LLAMAFIREWALL_BASE_URL
+        sync: false
+      - key: LLAMAFIREWALL_API_KEY
+        generateValue: true
       - key: IRONCLAW_SECRET_KEY
         generateValue: true
       - key: JWT_SECRET

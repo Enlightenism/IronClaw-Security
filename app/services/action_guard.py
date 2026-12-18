@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from app.config import RISK_THRESHOLD_ALLOW_MAX, RISK_THRESHOLD_BLOCK_MIN
 from app.security.promptinjection import scanpromptinjectiondict
@@ -12,10 +12,15 @@ logger = logging.getLogger(__name__)
 ActionType = Literal[
     "file_write",
     "file_edit",
+    "prompt_submission",
+    "message",
     "shell_command",
     "network_request",
     "git_operation",
     "tool_call",
+    "agent_action",
+    "code_scan",
+    "scan_request",
 ]
 VerdictType = Literal["allow", "block"]
 
@@ -25,11 +30,23 @@ def normalize_action_type(action_type: str) -> str:
     compact = normalized.replace("_", "")
     if compact in {"httpfetch", "browseropen", "networkrequest"}:
         return "network_request"
+    if compact in {"promptsubmission", "prompt"}:
+        return "prompt_submission"
+    if compact in {"toolcall", "agentaction"}:
+        return "agent_action" if compact == "agentaction" else "tool_call"
+    if compact in {"fileedit"}:
+        return "file_edit"
+    if compact in {"filewrite"}:
+        return "file_write"
+    if compact in {"shellcommand", "command"}:
+        return "shell_command"
+    if compact in {"codescan"}:
+        return "code_scan"
     return normalized
 
 
 class ActionGuardReason(TypedDict):
-    source: Literal["scan", "promptinjection"]
+    source: Literal["scan", "promptinjection", "ai"]
     label: str
     details: str
     score: float | None
@@ -52,6 +69,17 @@ class ActionGuardDecision(TypedDict):
     agent_id: str | None
     reasons: list[ActionGuardReason]
     drift_report: dict[str, Any] | None
+    llamafirewall_status: NotRequired[str]
+    llamafirewall_mode: NotRequired[str]
+    llamafirewall_fail_closed: NotRequired[bool]
+    llamafirewall_verdict: NotRequired[str]
+    llamafirewall_risk_score: NotRequired[int]
+    llamafirewall_categories: NotRequired[list[str]]
+    llamafirewall_failure_reason: NotRequired[str | None]
+    llamafirewall_latency_ms: NotRequired[int | None]
+    llamafirewall_request_id: NotRequired[str | None]
+    llamafirewall_model: NotRequired[str | None]
+    llamafirewall_service: NotRequired[str | None]
 
 
 def _score_based_verdict(score: int) -> VerdictType:
@@ -195,6 +223,102 @@ def _build_reasons(
     return reasons
 
 
+def _llamafirewall_reason_code(
+    *,
+    status: str,
+    scanner: str,
+) -> str:
+    if status == "timeout":
+        return "llamafirewall_timeout"
+    if status == "invalid_response":
+        return "llamafirewall_invalid_response"
+    if status in {"error", "unknown"}:
+        return "llamafirewall_unavailable"
+    if status == "unsafe":
+        if scanner == "agent_alignment":
+            return "llamafirewall_agent_alignment"
+        if scanner == "code_shield":
+            return "llamafirewall_code_shield"
+        return "llamafirewall_prompt_injection"
+    return ""
+
+
+def _run_llamafirewall_scan(
+    *,
+    action_type: ActionType,
+    target: str,
+    content: str,
+    agent_id: str | None,
+    session_id: str | None,
+    metadata: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    try:
+        from app.services.llamafirewall_service import get_llamafirewall_service
+
+        service = get_llamafirewall_service()
+        if not service.enabled or service.mode == "dryrun":
+            return None
+
+        scan_metadata = dict(metadata or {})
+        if action_type in {"prompt_submission", "message"}:
+            return service.scan_prompt(
+                prompt=content or target,
+                agent_id=agent_id,
+                session_id=session_id,
+                metadata=scan_metadata,
+            )
+        if action_type in {
+            "tool_call",
+            "agent_action",
+            "shell_command",
+            "network_request",
+            "file_write",
+            "file_edit",
+        }:
+            return service.scan_action(
+                action_type=action_type,
+                target=target,
+                content=content,
+                agent_id=agent_id,
+                session_id=session_id,
+                metadata=scan_metadata,
+            )
+        if action_type in {"code_scan", "scan_request"}:
+            return service.scan_code(
+                code=content,
+                language=str(scan_metadata.get("language") or "unknown"),
+                agent_id=agent_id,
+                session_id=session_id,
+                metadata=scan_metadata,
+            )
+        if not service.enabled:
+            return None
+        return service.scan_all(
+            prompt=content or target,
+            action_type=action_type,
+            target=target,
+            content=content,
+            code=content if scan_metadata.get("language") else None,
+            language=str(scan_metadata.get("language") or "unknown"),
+            agent_id=agent_id,
+            session_id=session_id,
+            metadata=scan_metadata,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("action_guard: LlamaFirewall scan failed")
+        return {
+            "scanner": "prompt_guard",
+            "status": "error",
+            "verdict": "unknown",
+            "risk_score": 100,
+            "categories": [],
+            "failure_reason": "llamafirewall_unavailable",
+            "latency_ms": None,
+            "request_id": None,
+            "bypassed": False,
+        }
+
+
 def _record_and_drift(
     *,
     agent_id: str,
@@ -326,6 +450,22 @@ def analyze_action(
         prompt_categories = []
         promptinjection_error = True
 
+    llamafirewall_result = _run_llamafirewall_scan(
+        action_type=action_type,
+        target=target,
+        content=content,
+        agent_id=agent_id,
+        session_id=session_id,
+        metadata=merged_metadata,
+    )
+    llamafirewall_mode = "enforce"
+    try:
+        from app.services.llamafirewall_service import get_llamafirewall_service
+
+        llamafirewall_mode = get_llamafirewall_service().mode
+    except Exception:  # noqa: BLE001
+        llamafirewall_mode = "enforce"
+
     raw_verdict = result.get("verdict")
     invalid_scan_verdict = raw_verdict not in ("allow", "block")
     if invalid_scan_verdict:
@@ -372,14 +512,77 @@ def analyze_action(
 
     categories = list(prompt_categories)
     risk_score = min(max(base_risk_score + prompt_risk_delta, 0), 100)
+    llamafirewall_status = "unknown"
+    llamafirewall_verdict = "unknown"
+    llamafirewall_categories: list[str] = []
+    llamafirewall_failure_reason: str | None = None
+    llamafirewall_latency_ms: int | None = None
+    llamafirewall_request_id: str | None = None
+    llamafirewall_model: str | None = None
+    llamafirewall_service: str | None = None
+    llamafirewall_reason_code: str | None = None
+    llamafirewall_risk_score = 0
+    llamafirewall_fail_closed = True
+
+    if llamafirewall_result is not None and not llamafirewall_result.get("bypassed", False):
+        fail_closed_value = llamafirewall_result.get("fail_closed")
+        if isinstance(fail_closed_value, bool):
+            llamafirewall_fail_closed = fail_closed_value
+        status = str(llamafirewall_result.get("status") or llamafirewall_result.get("verdict") or "unknown").lower()
+        verdict = str(llamafirewall_result.get("verdict") or status).lower()
+        llamafirewall_status = status
+        llamafirewall_verdict = verdict if verdict in {"safe", "unsafe", "unknown"} else "unknown"
+        raw_lf_risk = llamafirewall_result.get("risk_score", 0)
+        if isinstance(raw_lf_risk, bool) or not isinstance(raw_lf_risk, (int, float)):
+            raw_lf_risk = 100
+            llamafirewall_status = "invalid_response"
+        lf_risk_score = max(0, min(100, int(raw_lf_risk)))
+        llamafirewall_risk_score = lf_risk_score
+        if llamafirewall_mode == "enforce" and llamafirewall_status in {
+            "unsafe",
+            "error",
+            "timeout",
+            "invalid_response",
+            "unknown",
+        }:
+            risk_score = max(risk_score, lf_risk_score)
+
+        raw_lf_categories = llamafirewall_result.get("categories", [])
+        if isinstance(raw_lf_categories, list):
+            for category in raw_lf_categories:
+                if isinstance(category, str) and category.strip() and category not in llamafirewall_categories:
+                    llamafirewall_categories.append(category)
+
+        failure_reason = llamafirewall_result.get("failure_reason")
+        if isinstance(failure_reason, str):
+            llamafirewall_failure_reason = failure_reason
+        latency_ms = llamafirewall_result.get("latency_ms")
+        if isinstance(latency_ms, int):
+            llamafirewall_latency_ms = latency_ms
+        request_id = llamafirewall_result.get("request_id")
+        if isinstance(request_id, str):
+            llamafirewall_request_id = request_id
+        model = llamafirewall_result.get("model")
+        if isinstance(model, str):
+            llamafirewall_model = model
+        sidecar = llamafirewall_result.get("service")
+        if isinstance(sidecar, str):
+            llamafirewall_service = sidecar
+
+        llamafirewall_reason_code = _llamafirewall_reason_code(
+            status=llamafirewall_status,
+            scanner=str(llamafirewall_result.get("scanner") or ""),
+        )
 
     score_verdict = _score_based_verdict(risk_score)
     pattern_verdict = _pattern_based_verdict(matched_patterns)
     action_floor_verdict = _action_floor_verdict(action_type)
+    llamafirewall_block = llamafirewall_mode == "enforce" and llamafirewall_fail_closed and llamafirewall_result is not None and not llamafirewall_result.get("bypassed", False) and llamafirewall_status in {"unsafe", "error", "timeout", "invalid_response", "unknown"}
     final_verdict: VerdictType = (
         "block"
         if (
             scan_error
+            or llamafirewall_block
             or scan_verdict != "allow"
             or bool(matched_patterns)
             or bool(categories)
@@ -432,6 +635,16 @@ def analyze_action(
         promptinjection_error=promptinjection_error,
         promptinjection=promptinjection,
     )
+    if llamafirewall_reason_code:
+        reason_score = min(risk_score / 100.0, 1.0)
+        reasons.append(
+            {
+                "source": "ai",
+                "label": llamafirewall_reason_code,
+                "details": (f"LlamaFirewall external scan returned {llamafirewall_status}."),
+                "score": reason_score,
+            },
+        )
 
     raw_scan_id = result.get("scan_id")
     scan_id = raw_scan_id if isinstance(raw_scan_id, str) else None
@@ -449,7 +662,7 @@ def analyze_action(
         matched_patterns=matched_patterns,
     )
 
-    return {
+    result: ActionGuardDecision = {
         "action_type": action_type,
         "verdict": final_verdict,
         "scan_id": scan_id,
@@ -467,3 +680,24 @@ def analyze_action(
         "reasons": reasons,
         "drift_report": drift_report,
     }
+    if llamafirewall_result is not None:
+        categories = list(
+            dict.fromkeys(
+                [
+                    *categories,
+                    *llamafirewall_categories,
+                ],
+            )
+        )
+        result["llamafirewall_status"] = llamafirewall_status  # type: ignore[typeddict-unknown-key]
+        result["llamafirewall_mode"] = llamafirewall_mode  # type: ignore[typeddict-unknown-key]
+        result["llamafirewall_fail_closed"] = llamafirewall_fail_closed  # type: ignore[typeddict-unknown-key]
+        result["llamafirewall_verdict"] = llamafirewall_verdict  # type: ignore[typeddict-unknown-key]
+        result["llamafirewall_risk_score"] = llamafirewall_risk_score  # type: ignore[typeddict-unknown-key]
+        result["llamafirewall_categories"] = list(llamafirewall_categories)  # type: ignore[typeddict-unknown-key]
+        result["llamafirewall_failure_reason"] = llamafirewall_failure_reason  # type: ignore[typeddict-unknown-key]
+        result["llamafirewall_latency_ms"] = llamafirewall_latency_ms  # type: ignore[typeddict-unknown-key]
+        result["llamafirewall_request_id"] = llamafirewall_request_id  # type: ignore[typeddict-unknown-key]
+        result["llamafirewall_model"] = llamafirewall_model  # type: ignore[typeddict-unknown-key]
+        result["llamafirewall_service"] = llamafirewall_service  # type: ignore[typeddict-unknown-key]
+    return result

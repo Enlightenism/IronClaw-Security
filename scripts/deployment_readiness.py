@@ -116,6 +116,43 @@ def _check_external_integrations(results: list[dict[str, Any]]) -> None:
         if any(os.getenv(key, "").strip() for key in keys):
             configured.append(name)
 
+    llamafirewall_enabled = os.getenv("LLAMAFIREWALL_ENABLED", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    llamafirewall_required = os.getenv("LLAMAFIREWALL_REQUIRED", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if llamafirewall_enabled:
+        configured.append("llamafirewall")
+        base_url = os.getenv("LLAMAFIREWALL_BASE_URL", "").strip() or os.getenv("IRONCLAW_LLAMAFIREWALL_BASE_URL", "").strip()
+        api_key = os.getenv("LLAMAFIREWALL_API_KEY", "").strip() or os.getenv("IRONCLAW_LLAMAFIREWALL_API_KEY", "").strip()
+        if not base_url or not api_key:
+            detail = "LlamaFirewall enabled but configuration is incomplete"
+            if llamafirewall_required:
+                _record(results, "llamafirewall-readiness", False, detail)
+            else:
+                _record(results, "llamafirewall-readiness", True, f"{detail}; optional")
+        else:
+            _record(
+                results,
+                "llamafirewall-readiness",
+                True,
+                "LlamaFirewall configuration is present",
+            )
+    else:
+        _record(
+            results,
+            "llamafirewall-readiness",
+            True,
+            "LlamaFirewall is disabled",
+        )
+
     if not configured:
         _record(
             results,

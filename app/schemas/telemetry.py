@@ -10,6 +10,13 @@ from pydantic import BaseModel, Field
 
 
 class TelemetryEventType(StrEnum):
+    # LlamaFirewall sidecar layer
+    LLAMAFIREWALL_EVALUATED = "llamafirewall.evaluated"
+    LLAMAFIREWALL_ALLOWED = "llamafirewall.allowed"
+    LLAMAFIREWALL_BLOCKED = "llamafirewall.blocked"
+    LLAMAFIREWALL_FAILED = "llamafirewall.failed"
+    LLAMAFIREWALL_TIMEOUT = "llamafirewall.timeout"
+
     # Prompt / scan layer
     PROMPT_RECEIVED = "prompt.received"
     PROMPT_SCANNED = "prompt.scanned"

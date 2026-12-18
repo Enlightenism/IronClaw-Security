@@ -194,8 +194,8 @@ def test_guard_bundle_blocks_when_content_scan_blocks(
     )
     monkeypatch.setattr(
         policy_api,
-        "guard_text",
-        lambda context_type, text: {
+        "analyze_text",
+        lambda context_type, text, **kwargs: {
             "context_type": context_type,
             "verdict": "block",
             "scan_id": None,

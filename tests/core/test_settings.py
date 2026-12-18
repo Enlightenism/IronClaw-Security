@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 
+from pydantic import ValidationError
 import pytest
 
 from app.core.settings import Settings, get_settings
@@ -618,6 +619,120 @@ class TestGuardDefaults:
         s = _fresh(monkeypatch, GUARD_THRESHOLD="0.75")
         assert s.guard_threshold == 0.75
         assert isinstance(s.guard_threshold, float)
+
+
+# ---------------------------------------------------------------------------
+# LlamaFirewall configuration
+# ---------------------------------------------------------------------------
+
+
+class TestLlamaFirewallDefaults:
+    def test_llamafirewall_defaults(self, monkeypatch):
+        get_settings.cache_clear()
+        _set_required_secrets(monkeypatch)
+        for key in (
+            "LLAMAFIREWALL_ENABLED",
+            "LLAMAFIREWALL_MODE",
+            "LLAMAFIREWALL_REQUIRED",
+            "LLAMAFIREWALL_BASE_URL",
+            "LLAMAFIREWALL_API_KEY",
+            "LLAMAFIREWALL_TIMEOUT_MS",
+            "LLAMAFIREWALL_MAX_KB",
+            "LLAMAFIREWALL_FAIL_CLOSED",
+            "LLAMAFIREWALL_SCANNERS",
+        ):
+            monkeypatch.delenv(key, raising=False)
+
+        s = get_settings()
+        assert s.llamafirewall_enabled is False
+        assert s.llamafirewall_mode == "enforce"
+        assert s.llamafirewall_required is False
+        assert s.llamafirewall_base_url == ""
+        assert s.llamafirewall_api_key == ""
+        assert s.llamafirewall_timeout_ms == 10000
+        assert s.llamafirewall_max_kb == 512
+        assert s.llamafirewall_fail_closed is True
+        assert s.llamafirewall_scanners == [
+            "prompt_guard",
+            "agent_alignment",
+            "code_shield",
+        ]
+
+    @pytest.mark.parametrize("mode", ["enforce", "monitor", "dryrun"])
+    def test_valid_llamafirewall_modes(self, monkeypatch, mode):
+        s = _fresh(monkeypatch, LLAMAFIREWALL_MODE=mode)
+        assert s.llamafirewall_mode == mode
+
+    def test_llamafirewall_mode_is_normalized(self, monkeypatch):
+        s = _fresh(monkeypatch, LLAMAFIREWALL_MODE=" MONITOR ")
+        assert s.llamafirewall_mode == "monitor"
+
+    def test_invalid_llamafirewall_mode(self, monkeypatch):
+        with pytest.raises(ValidationError, match="llamafirewall mode"):
+            _fresh(monkeypatch, LLAMAFIREWALL_MODE="block")
+
+    @pytest.mark.parametrize("timeout_ms", ["999", "60001", "-1"])
+    def test_invalid_llamafirewall_timeout(self, monkeypatch, timeout_ms):
+        with pytest.raises(ValidationError):
+            _fresh(monkeypatch, LLAMAFIREWALL_TIMEOUT_MS=timeout_ms)
+
+    @pytest.mark.parametrize("max_kb", ["0", "-1", "4097"])
+    def test_invalid_llamafirewall_max_kb(self, monkeypatch, max_kb):
+        with pytest.raises(ValidationError):
+            _fresh(monkeypatch, LLAMAFIREWALL_MAX_KB=max_kb)
+
+    def test_https_llamafirewall_url_is_valid(self, monkeypatch):
+        s = _fresh(
+            monkeypatch,
+            ENVIRONMENT="production",
+            LLAMAFIREWALL_BASE_URL="https://llamafirewall.internal:8443",
+        )
+        assert s.llamafirewall_base_url == "https://llamafirewall.internal:8443"
+
+    def test_private_http_llamafirewall_url_is_valid_in_development(self, monkeypatch):
+        s = _fresh(
+            monkeypatch,
+            ENVIRONMENT="development",
+            LLAMAFIREWALL_BASE_URL="http://llamafirewall:8080",
+        )
+        assert s.llamafirewall_base_url == "http://llamafirewall:8080"
+
+    def test_http_llamafirewall_url_is_invalid_in_production(self, monkeypatch):
+        with pytest.raises(ValidationError, match="HTTP llamafirewall"):
+            _fresh(
+                monkeypatch,
+                ENVIRONMENT="production",
+                LLAMAFIREWALL_BASE_URL="http://llamafirewall:8080",
+            )
+
+    def test_public_http_llamafirewall_url_is_invalid(self, monkeypatch):
+        with pytest.raises(ValidationError, match="trusted private hosts"):
+            _fresh(
+                monkeypatch,
+                ENVIRONMENT="development",
+                LLAMAFIREWALL_BASE_URL="http://llamafirewall.example.com",
+            )
+
+    def test_llamafirewall_scanners_accept_supported_names(self, monkeypatch):
+        s = _fresh(
+            monkeypatch,
+            LLAMAFIREWALL_SCANNERS="prompt_guard, code_shield",
+        )
+        assert s.llamafirewall_scanners == ["prompt_guard", "code_shield"]
+
+    def test_invalid_llamafirewall_scanner(self, monkeypatch):
+        with pytest.raises(ValidationError, match="unsupported llamafirewall scanners"):
+            _fresh(monkeypatch, LLAMAFIREWALL_SCANNERS="prompt_guard,unknown_scanner")
+
+    def test_llamafirewall_api_key_is_not_serialized(self, monkeypatch):
+        s = _fresh(
+            monkeypatch,
+            LLAMAFIREWALL_API_KEY="test-secret-llamafirewall-key",
+        )
+        assert s.llamafirewall_api_key == "test-secret-llamafirewall-key"
+        assert "test-secret-llamafirewall-key" not in repr(s.model_dump())
+        assert "test-secret-llamafirewall-key" not in s.model_dump_json()
+        assert "test-secret-llamafirewall-key" not in repr(s)
 
 
 # ---------------------------------------------------------------------------
@@ -1278,6 +1393,28 @@ class TestSettingsDirectInstantiation:
         assert isinstance(s.guard_enabled, bool)
         assert isinstance(s.guard_model_path, str)
         assert isinstance(s.guard_threshold, float)
+
+    def test_instantiate_llamafirewall_fields_explicit(self):
+        s = Settings(
+            LLAMAFIREWALL_ENABLED=True,
+            LLAMAFIREWALL_MODE="dryrun",
+            LLAMAFIREWALL_REQUIRED=True,
+            LLAMAFIREWALL_BASE_URL="https://llamafirewall.internal",
+            LLAMAFIREWALL_API_KEY="test-explicit-key",
+            LLAMAFIREWALL_TIMEOUT_MS=2500,
+            LLAMAFIREWALL_MAX_KB=256,
+            LLAMAFIREWALL_FAIL_CLOSED=False,
+            LLAMAFIREWALL_SCANNERS=["prompt_guard", "code_shield"],
+        )
+        assert s.llamafirewall_enabled is True
+        assert s.llamafirewall_mode == "dryrun"
+        assert s.llamafirewall_required is True
+        assert s.llamafirewall_base_url == "https://llamafirewall.internal"
+        assert s.llamafirewall_api_key == "test-explicit-key"
+        assert s.llamafirewall_timeout_ms == 2500
+        assert s.llamafirewall_max_kb == 256
+        assert s.llamafirewall_fail_closed is False
+        assert s.llamafirewall_scanners == ["prompt_guard", "code_shield"]
 
     def test_instantiate_returns_settings_type(self):
         s = Settings()

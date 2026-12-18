@@ -44,6 +44,29 @@ IronClaw enforces security across four layers:
 
 Every scan passes through all applicable layers before a verdict is issued.
 
+## External LlamaFirewall Enforcement Pipeline
+
+LlamaFirewall is optional defense-in-depth, deployed as a private HTTP sidecar
+for Docker Compose or as a separate private service on Render/private
+infrastructure.
+
+The enforcement pipeline is additive:
+
+1. **Local Prompt Guard** — classifies prompt text locally; it remains active
+   even when LlamaFirewall is disabled or unavailable.
+2. **LlamaFirewall agent/code scanners** — private PromptGuard,
+   AgentAlignmentCheck, and CodeShield findings add external risk and categories.
+3. **Deterministic policy** — repository rules, action floors, tool/network/file
+   guards, sanitizer, malware, and policy decisions remain authoritative.
+4. **Sandbox isolation** — return output remains isolated until the complete
+   sandbox and security stages allow release.
+
+No external scanner supersedes fail-closed local results. A local block cannot
+be downgraded by a safe external result. Enforce mode blocks unsafe,
+unavailable, timeout, invalid-response, and unknown external outcomes.
+Monitor mode records findings without overriding the existing verdict. Dry-run
+mode performs no external network request.
+
 ---
 
 ## Verdict Pipeline

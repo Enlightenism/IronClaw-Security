@@ -25,6 +25,13 @@ class GuardedTextResponse(BaseModel):
     should_warn: Literal[False]
     client_id: str | None = None
     session_id: str | None = None
+    llamafirewall_status: str | None = None
+    llamafirewall_verdict: str | None = None
+    llamafirewall_risk_score: int | None = None
+    llamafirewall_categories: list[str] = Field(default_factory=list)
+    llamafirewall_failure_reason: str | None = None
+    llamafirewall_latency_ms: int | None = None
+    llamafirewall_fail_closed: bool | None = None
 
 
 class PromptGuardRequest(BaseModel):

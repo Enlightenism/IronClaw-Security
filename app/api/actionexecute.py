@@ -245,7 +245,11 @@ def _detection_to_promptinjection(detection: ActionGuardDecision | None) -> dict
             },
         )
 
-    verdict = "block" if (invalid_result or raw_verdict != "allow" or risk_score > RISK_THRESHOLD_ALLOW_MAX or bool(matched_patterns) or bool(categories)) else "allow"
+    external_mode = detection.get("llamafirewall_mode")
+    external_categories = detection.get("llamafirewall_categories")
+    external_only_categories = isinstance(categories, list) and isinstance(external_categories, list) and bool(external_categories) and set(categories).issubset(set(external_categories))
+    category_should_block = bool(categories) and not (external_mode in {"monitor", "dryrun"} and external_only_categories)
+    verdict = "block" if (invalid_result or raw_verdict != "allow" or risk_score > RISK_THRESHOLD_ALLOW_MAX or bool(matched_patterns) or category_should_block) else "allow"
     if verdict == "block":
         risk_score = max(risk_score, RISK_THRESHOLD_BLOCK_MIN)
 
@@ -258,7 +262,7 @@ def _detection_to_promptinjection(detection: ActionGuardDecision | None) -> dict
     if not isinstance(scan_id, str):
         scan_id = None
 
-    return {
+    result: dict[str, Any] = {
         "flagged": verdict == "block",
         "riskdelta": risk_score,
         "shouldquarantine": False,
@@ -272,6 +276,18 @@ def _detection_to_promptinjection(detection: ActionGuardDecision | None) -> dict
         "summary": summary,
         "drift_report": detection.get("drift_report"),
     }
+    if "llamafirewall_status" in detection:
+        result["llamafirewall"] = {
+            "status": detection.get("llamafirewall_status"),
+            "mode": detection.get("llamafirewall_mode"),
+            "fail_closed": detection.get("llamafirewall_fail_closed"),
+            "verdict": detection.get("llamafirewall_verdict"),
+            "risk_score": detection.get("llamafirewall_risk_score"),
+            "categories": list(detection.get("llamafirewall_categories", [])),
+            "failure_reason": detection.get("llamafirewall_failure_reason"),
+            "latency_ms": detection.get("llamafirewall_latency_ms"),
+        }
+    return result
 
 
 @router.post("/execute", response_model=ActionExecuteResponse)

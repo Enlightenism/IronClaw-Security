@@ -550,6 +550,26 @@ def _build_tool_guard_matches(
     if tool_decision.get("matched_patterns"):
         tags.extend(str(item) for item in tool_decision["matched_patterns"])
 
+    llamafirewall_reasons = [reason for reason in tool_decision.get("reasons", []) if isinstance(reason, dict) and str(reason.get("label") or "").startswith("llamafirewall_")]
+    if llamafirewall_reasons:
+        return [
+            PolicyMatch(
+                rule_id="llamafirewall-block",
+                name="LlamaFirewall External Scan Block",
+                verdict="block",
+                risk_level=_risk_level_from_verdict(tool_verdict),
+                reason="LlamaFirewall external scan escalated the action verdict.",
+                tags=tuple(
+                    dict.fromkeys(
+                        [
+                            *tags,
+                            *[str(reason["label"]) for reason in llamafirewall_reasons],
+                        ],
+                    )
+                ),
+            ),
+        ]
+
     return [
         PolicyMatch(
             rule_id="tool-guard-execution-decision",

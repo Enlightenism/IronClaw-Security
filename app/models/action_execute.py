@@ -46,3 +46,4 @@ class ExecuteResponse(BaseModel):
     executor_result: dict[str, Any] | None = None
     reason: str
     reasons: list[ExecuteReason] = Field(default_factory=list)
+    llamafirewall: dict[str, Any] | None = None

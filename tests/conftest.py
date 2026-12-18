@@ -18,6 +18,7 @@ import app.core.unit_wallet as _unit_wallet_module
 from app.core.unit_wallet import UnitWalletRegistry
 from app.main import app as _app
 from app.services.audit_log_service import reset_audit_log
+from app.services.llamafirewall_service import reset_llamafirewall_service
 from app.supabaseclient import reset_supabase_client
 from ironclaw_sdk.client import IronclawClient
 from ironclaw_sdk.exceptions import IronclawAPIError, IronclawAuthError
@@ -43,12 +44,32 @@ _TEST_ENV_DEFAULTS: dict[str, str] = {
     "SUPABASE_KEY": "",
     "SUPABASE_ANON_KEY": "",
     "CLAUDE_UPSTREAM_ALLOWED_HOSTS": "api.anthropic.com,upstream.example,upstream.test",
+    "LLAMAFIREWALL_ENABLED": "false",
+    "LLAMAFIREWALL_MODE": "enforce",
+    "LLAMAFIREWALL_REQUIRED": "false",
+    "LLAMAFIREWALL_BASE_URL": "",
+    "LLAMAFIREWALL_API_KEY": "",
+    "LLAMAFIREWALL_TIMEOUT_MS": "10000",
+    "LLAMAFIREWALL_MAX_KB": "512",
+    "LLAMAFIREWALL_FAIL_CLOSED": "true",
+    "LLAMAFIREWALL_SCANNERS": "prompt_guard,agent_alignment,code_shield",
 }
 
 _TEST_SECRET_DEFAULTS: dict[str, str] = {
     "IRONCLAW_SECRET_KEY": "test-secret-key-32-chars-minimum!!",
     "JWT_SECRET": "test-jwt-secret-key-32-chars-min!",
 }
+
+
+_LLAMAFIREWALL_ENV_NAMES = tuple(
+    dict.fromkeys(
+        [
+            *(key for key in _TEST_ENV_DEFAULTS if key.startswith("LLAMAFIREWALL_")),
+            "LLAMAFIREWALL_SIDECAR_API_KEY",
+        ],
+    )
+)
+_LLAMAFIREWALL_ORIGINAL_ENV = {key: os.environ.get(key) for key in _LLAMAFIREWALL_ENV_NAMES}
 
 
 def _seed_test_environment() -> None:
@@ -110,6 +131,23 @@ def isolate_in_memory_runtime_state() -> Generator[None, None, None]:
     _reset_runtime_singletons()
     yield
     _reset_runtime_singletons()
+
+
+@pytest.fixture(scope="function", autouse=True)
+def _isolate_llamafirewall_test_environment() -> Generator[None, None, None]:
+    for key in _LLAMAFIREWALL_ENV_NAMES:
+        os.environ[key] = _TEST_ENV_DEFAULTS.get(key, "")
+    get_settings.cache_clear()
+    reset_llamafirewall_service()
+    yield
+    for key, original in _LLAMAFIREWALL_ORIGINAL_ENV.items():
+        if original is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = original
+    get_settings.cache_clear()
+    reset_llamafirewall_service()
+    _app.state.settings = get_settings()
 
 
 @pytest.fixture(scope="function", autouse=True)

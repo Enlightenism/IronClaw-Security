@@ -112,6 +112,30 @@ def test_audit_store_can_be_built() -> None:
     assert store is not None
 
 
+def test_llamafirewall_audit_event_has_no_raw_content() -> None:
+    from app.services.audit_store import (
+        record_llamafirewall_audit_event,
+        reset_security_audit_store,
+    )
+
+    reset_security_audit_store()
+    event = record_llamafirewall_audit_event(
+        verdict="block",
+        status="unsafe",
+        categories=["prompt_injection", "prompt_injection"],
+        latency_ms=42,
+        trace_id="trace-audit-1",
+        session_id="session-1",
+    )
+    assert event is not None
+    assert event.metadata["status"] == "unsafe"
+    assert event.metadata["categories"] == ["prompt_injection"]
+    assert event.metadata["latency_ms"] == 42
+    assert "prompt" not in event.metadata
+    assert "code" not in event.metadata
+    assert "raw_text" not in event.metadata
+
+
 def test_audit_store_exposes_write_or_record_operation() -> None:
     module = _load_module()
     store = _build_store(module)

@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     )
 
 __all__ = [
+    "llamafirewall_service",
     # Backup
     "BackupFormat",
     "BackupKind",
@@ -100,6 +101,10 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:
+    if name == "llamafirewall_service":
+        import importlib
+
+        return importlib.import_module(f"{__name__}.llamafirewall_service")
     if name in {
         "BackupFormat",
         "BackupKind",

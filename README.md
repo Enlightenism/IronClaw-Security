@@ -233,6 +233,13 @@ tool-return content. The IronClaw-Security AI brain correlates the Python
 findings, applies organizational policy, and combines that evidence with local
 Prompt Guard classification and the shipped security rules.
 
+An optional private LlamaFirewall sidecar may add PromptGuard, AgentAlignment,
+and CodeShield findings after the existing local stages. It is not the sole
+authority: local Prompt Guard, deterministic policy, tool/file/network guards,
+sanitizers, malware checks, and sandbox isolation remain active. An unavailable
+or unsafe sidecar blocks in enforce mode, while disabled mode preserves the
+built-in security behavior exactly.
+
 Only `allow` can release output. Missing model state, malformed data, classifier
 failure, unavailable policy, scanner error, timeout, or any suspicious signal
 fails closed and remains `block`. Quarantine preserves evidence; it never grants
@@ -306,6 +313,13 @@ security control plane for AI-native tooling.
 - `app/worker/` — background enforcement and async execution tasks.
 
 ### 2. Enforcement, sandbox, and execution control
+
+LlamaFirewall is an optional private HTTP sidecar. Docker Compose attaches it
+to `ironclaw_net` without publishing a host port; Render may deploy it as a
+separate private service or use private infrastructure only. The built-in local
+Prompt Guard remains active, and all local policy/sandbox decisions remain
+authoritative. Enforce mode fails closed on sidecar errors; monitor and dry-run
+modes do not replace the core scanner.
 
 - `app/runtime/` — runtime guard, coordination, sandboxing, and execution
   control.

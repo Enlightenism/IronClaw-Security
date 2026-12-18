@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Request
 
 from app.config import RISK_THRESHOLD_BLOCK_MIN
@@ -162,6 +164,38 @@ def guarded_execute(
 
     execution_payload = payload.model_copy(update={"risk_score": execution_risk_score})
     response: ExecuteResponse = guardandexecuteaction(execution_payload, pipeline)
+    response_payload: dict[str, Any] = response.model_dump() if isinstance(response, ExecuteResponse) else dict(response)
+    if detection is not None:
+        llamafirewall_metadata = {
+            "status": detection.get("llamafirewall_status"),
+            "mode": detection.get("llamafirewall_mode"),
+            "fail_closed": detection.get("llamafirewall_fail_closed"),
+            "verdict": detection.get("llamafirewall_verdict"),
+            "risk_score": detection.get("llamafirewall_risk_score"),
+            "categories": list(detection.get("llamafirewall_categories", [])),
+            "failure_reason": detection.get("llamafirewall_failure_reason"),
+            "latency_ms": detection.get("llamafirewall_latency_ms"),
+        }
+        if any(value is not None for value in llamafirewall_metadata.values()):
+            if isinstance(response, ExecuteResponse):
+                response = response.model_copy(
+                    update={"llamafirewall": llamafirewall_metadata},
+                )
+            else:
+                response_payload["llamafirewall"] = llamafirewall_metadata
+        append_telemetry_event(
+            "execute_llamafirewall_completed",
+            {
+                **meta,
+                "action_type": payload.action_type,
+                "llamafirewall_status": llamafirewall_metadata["status"],
+                "llamafirewall_mode": llamafirewall_metadata["mode"],
+                "llamafirewall_verdict": llamafirewall_metadata["verdict"],
+                "llamafirewall_risk_score": llamafirewall_metadata["risk_score"],
+                "llamafirewall_categories": llamafirewall_metadata["categories"],
+                "llamafirewall_latency_ms": llamafirewall_metadata["latency_ms"],
+            },
+        )
 
     append_telemetry_event(
         "execute_completed",
@@ -172,4 +206,6 @@ def guarded_execute(
         },
     )
 
-    return response
+    if isinstance(response, ExecuteResponse):
+        return response
+    return ExecuteResponse.model_validate(response_payload)

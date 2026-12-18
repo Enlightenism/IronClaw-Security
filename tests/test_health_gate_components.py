@@ -116,13 +116,22 @@ def test_read_compact_health_appends_gate_components_and_degrades_without_broker
         "_build_secure_runtime_component",
         lambda: health_module.ComponentHealth(name="secure_runtime_pipeline", status=HealthStatus.ok, details={}),
     )
+    monkeypatch.setattr(
+        health_module,
+        "_build_llamafirewall_component",
+        lambda: health_module.ComponentHealth(
+            name="llamafirewall",
+            status=HealthStatus.warn,
+            details={"status": "disabled", "enabled": False},
+        ),
+    )
     monkeypatch.setattr(health_module, "SandboxBrokerClient", lambda: _Broker({"reachable": False, "reason": "broker_unconfigured"}))
 
     snapshot = health_module.read_compact_health()
 
     names = [component.name for component in snapshot.components]
-    assert names[-3:] == ["return_gate", "install_gate", "prompt_guard"]
-    assert snapshot.metadata["component_count"] == 5
+    assert names[-4:] == ["return_gate", "install_gate", "prompt_guard", "llamafirewall"]
+    assert snapshot.metadata["component_count"] == 6
     assert snapshot.status == HealthStatus.degraded
 
 
@@ -162,3 +171,71 @@ def test_prompt_guard_component_ok_when_enabled_with_model(monkeypatch: pytest.M
 
     assert component.status == HealthStatus.ok
     assert component.details["model_files_present"] is True
+
+
+class _LlamaService:
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self.payload = payload
+
+    def health(self) -> dict[str, Any]:
+        return dict(self.payload)
+
+
+def test_llamafirewall_component_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        health_module,
+        "get_settings",
+        lambda: SimpleNamespace(
+            llamafirewall_enabled=False,
+            llamafirewall_mode="enforce",
+            llamafirewall_required=False,
+        ),
+    )
+    component = health_module._build_llamafirewall_component()
+    assert component.status == HealthStatus.warn
+    assert component.details["status"] == "disabled"
+
+
+def test_llamafirewall_component_optional_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        health_module,
+        "get_settings",
+        lambda: SimpleNamespace(
+            llamafirewall_enabled=True,
+            llamafirewall_mode="enforce",
+            llamafirewall_required=False,
+        ),
+    )
+    monkeypatch.setattr(
+        "app.services.llamafirewall_service.get_llamafirewall_service",
+        lambda: _LlamaService(
+            {"status": "unavailable", "reachable": False, "latency_ms": 12},
+        ),
+    )
+    component = health_module._build_llamafirewall_component()
+    assert component.status == HealthStatus.degraded
+    assert component.details["status"] == "unavailable"
+    assert "api_key" not in str(component.details)
+    assert "base_url" not in str(component.details)
+
+
+def test_llamafirewall_component_healthy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        health_module,
+        "get_settings",
+        lambda: SimpleNamespace(
+            llamafirewall_enabled=True,
+            llamafirewall_mode="enforce",
+            llamafirewall_required=True,
+        ),
+    )
+    monkeypatch.setattr(
+        "app.services.llamafirewall_service.get_llamafirewall_service",
+        lambda: _LlamaService(
+            {"status": "healthy", "reachable": True, "latency_ms": 8},
+        ),
+    )
+    component = health_module._build_llamafirewall_component()
+    assert component.status == HealthStatus.ok
+    assert component.details["status"] == "healthy"
+    assert component.details["latency_ms"] == 8

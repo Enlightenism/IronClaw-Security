@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict
 
@@ -50,3 +50,4 @@ class ActionExecuteResult(TypedDict):
     reason: str
     reasons: list[ExecutionReason]
     file_path: str | None
+    llamafirewall: NotRequired[dict[str, Any] | None]

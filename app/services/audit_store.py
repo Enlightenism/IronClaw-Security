@@ -538,6 +538,64 @@ def record_gate_audit_event(
         return None
 
 
+def record_llamafirewall_audit_event(
+    *,
+    verdict: str,
+    status: str,
+    categories: Sequence[str] | None = None,
+    latency_ms: int | None = None,
+    trace_id: str | None = None,
+    platform: str = "llamafirewall",
+    owner_key: str | None = None,
+    session_id: str | None = None,
+    agent_id: str | None = None,
+) -> AuditEventRecord | None:
+    """Record a bounded LlamaFirewall audit event without content or secrets."""
+    normalized_status = str(status or "unknown").strip().lower()
+    normalized_verdict = str(verdict or "unknown").strip().lower()
+    normalized_categories = sorted({str(category).strip()[:128] for category in (categories or []) if isinstance(category, str) and str(category).strip()})
+    safe_latency = latency_ms if isinstance(latency_ms, int) and latency_ms >= 0 else None
+    try:
+        return _SECURITY_AUDIT_STORE.create_event(
+            event_type="llamafirewall_gate_decision",
+            severity=_gate_severity(normalized_verdict),
+            summary=f"LlamaFirewall {normalized_status}",
+            session_id=session_id,
+            trace_id=str(trace_id)[:128] if trace_id else None,
+            integration_id=platform,
+            verdict=normalized_verdict,
+            actor_id=agent_id,
+            metadata={
+                "gate": "llamafirewall",
+                "platform": platform,
+                "owner_key": owner_key,
+                "status": normalized_status,
+                "categories": normalized_categories,
+                "latency_ms": safe_latency,
+                "reason_codes": sorted(
+                    {
+                        code
+                        for code in (
+                            "sidecar_unavailable",
+                            "sidecar_timeout",
+                            "sidecar_invalid_response",
+                            "sidecar_unsafe_output",
+                        )
+                        if (
+                            (normalized_status == "error" and code == "sidecar_unavailable")
+                            or (normalized_status == "timeout" and code == "sidecar_timeout")
+                            or (normalized_status == "invalid_response" and code == "sidecar_invalid_response")
+                            or (normalized_status == "unsafe" and code == "sidecar_unsafe_output")
+                        )
+                    }
+                ),
+            },
+        )
+    except Exception:
+        logger.exception("LlamaFirewall audit write failed")
+        return None
+
+
 # ---------------------------------------------------------------------------
 # Back-compat shims — remove once all consumers are updated
 # ---------------------------------------------------------------------------

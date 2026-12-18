@@ -72,6 +72,20 @@ def _get_float(*names: str, default: float) -> float:
     return default
 
 
+def _get_str_list(*names: str, default: list[str]) -> list[str]:
+    for name in names:
+        value = getattr(_settings, name, None)
+        if isinstance(value, list):
+            return [str(item).strip() for item in value if str(item).strip()]
+        if isinstance(value, tuple):
+            return [str(item).strip() for item in value if str(item).strip()]
+        if isinstance(value, str):
+            normalized = [item.strip().strip("\"'") for item in value.split(",") if item.strip().strip("\"'")]
+            if normalized:
+                return normalized
+    return list(default)
+
+
 def _resolve_path(value: str | None, fallback: Path) -> str:
     raw = _clean_optional_string(value)
     target = Path(raw).expanduser() if raw is not None else fallback
@@ -211,6 +225,51 @@ GUARD_THRESHOLD: Final[float] = _get_float(
     "guard_threshold",
     "GUARD_THRESHOLD",
     default=0.5,
+)
+
+
+# ---------------------------------------------------------------------------
+# LlamaFirewall
+# ---------------------------------------------------------------------------
+LLAMAFIREWALL_ENABLED: Final[bool] = _get_bool(
+    "llamafirewall_enabled",
+    "LLAMAFIREWALL_ENABLED",
+    default=False,
+)
+LLAMAFIREWALL_MODE: Final[str] = _get_str(
+    "llamafirewall_mode",
+    "LLAMAFIREWALL_MODE",
+    default="enforce",
+)
+LLAMAFIREWALL_REQUIRED: Final[bool] = _get_bool(
+    "llamafirewall_required",
+    "LLAMAFIREWALL_REQUIRED",
+    default=False,
+)
+LLAMAFIREWALL_BASE_URL: Final[str] = _get_str(
+    "llamafirewall_base_url",
+    "LLAMAFIREWALL_BASE_URL",
+    default="",
+)
+LLAMAFIREWALL_TIMEOUT_MS: Final[int] = _get_int(
+    "llamafirewall_timeout_ms",
+    "LLAMAFIREWALL_TIMEOUT_MS",
+    default=10000,
+)
+LLAMAFIREWALL_MAX_KB: Final[int] = _get_int(
+    "llamafirewall_max_kb",
+    "LLAMAFIREWALL_MAX_KB",
+    default=512,
+)
+LLAMAFIREWALL_FAIL_CLOSED: Final[bool] = _get_bool(
+    "llamafirewall_fail_closed",
+    "LLAMAFIREWALL_FAIL_CLOSED",
+    default=True,
+)
+LLAMAFIREWALL_SCANNERS: Final[list[str]] = _get_str_list(
+    "llamafirewall_scanners",
+    "LLAMAFIREWALL_SCANNERS",
+    default=["prompt_guard", "agent_alignment", "code_shield"],
 )
 
 

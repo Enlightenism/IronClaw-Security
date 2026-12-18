@@ -175,6 +175,43 @@ def initialize_integration_registry() -> IntegrationRegistry:
     registry = IntegrationRegistry()
     for record in default_integrations():
         register_integration(registry, record)
+
+    try:
+        from app.core.settings import get_settings
+        from app.services.llamafirewall_service import get_llamafirewall_service
+
+        settings = get_settings()
+        llama = get_integration(registry, "integration-llamafirewall")
+        if llama is not None:
+            llama.metadata["mode"] = settings.llamafirewall_mode
+            llama.metadata["required"] = bool(settings.llamafirewall_required)
+            llama.metadata["optional"] = not bool(settings.llamafirewall_required)
+            llama.metadata["scanner_layers"] = list(settings.llamafirewall_scanners)
+
+            if not settings.llamafirewall_enabled:
+                llama.status = "disabled"
+            else:
+                health = get_llamafirewall_service().health()
+                health_status = str(health.get("status") or "unavailable").lower()
+                if health_status in {"ready", "healthy"} and health.get("reachable"):
+                    llama.status = "active"
+                    llama.metadata["live_health"] = "healthy"
+                elif settings.llamafirewall_mode == "dryrun":
+                    llama.status = "planned"
+                    llama.metadata["live_health"] = "dryrun"
+                elif health_status in {"degraded", "unavailable", "timeout", "invalid_configuration"}:
+                    llama.status = "planned"
+                    llama.metadata["live_health"] = "unavailable"
+                else:
+                    llama.status = "planned"
+                    llama.metadata["live_health"] = health_status
+            llama.updated_at = datetime.now(UTC).isoformat()
+    except Exception:
+        llama = get_integration(registry, "integration-llamafirewall")
+        if llama is not None:
+            llama.status = "disabled"
+            llama.metadata["live_health"] = "unavailable"
+
     return registry
 
 
@@ -438,7 +475,7 @@ def default_integrations() -> list[IntegrationRecord]:
             slug="llamafirewall",
             platform="llamafirewall",
             integration_type="adapter",
-            status="planned",
+            status="disabled",
             version="0.1.0",
             command_name="ironclaw install llamafirewall",
             description=("IronClaw adapter for Meta's LlamaFirewall open-source guardrail system. Guards prompt submissions, tool calls, and agent actions through the IronClaw policy engine before dispatching to LlamaFirewall's PromptGuard 2 and agent alignment scanning layers."),
@@ -454,9 +491,26 @@ def default_integrations() -> list[IntegrationRecord]:
             ],
             metadata={
                 "priority": 4,
-                "one_command_install": True,
+                "one_command_install": False,
                 "supports_local_runtime": True,
+                "provider": "Meta PurpleLlama",
+                "mode": "enforce",
+                "required": False,
+                "optional": True,
                 "scanner_layers": ["PromptGuard2", "AgentAlignmentCheck", "CodeShield"],
+                "private_service": True,
+                "health_endpoint": "/integrations/llamafirewall/health",
+                "supported_actions": [
+                    "prompt_submission",
+                    "message",
+                    "tool_call",
+                    "shell_command",
+                    "network_request",
+                    "file_edit",
+                    "file_write",
+                    "agent_action",
+                    "code_scan",
+                ],
                 "vendor": "Meta",
                 "framework": "PurpleLlama",
             },
